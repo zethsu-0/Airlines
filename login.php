@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 // Convert fatal errors to JSON so fetch() never breaks
-register_shutdown_function(function() {
+register_shutdown_function(function () {
     $err = error_get_last();
     if ($err !== null) {
         while (ob_get_level()) ob_end_clean();
@@ -56,14 +56,16 @@ session_set_cookie_params([
 if (session_status() === PHP_SESSION_NONE) session_start();
 
 // Helper for clean JSON response
-function json_out($arr) {
+function json_out($arr)
+{
     while (ob_get_level()) ob_end_clean();
-    echo json_encode($arr, JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+    echo json_encode($arr, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 // Detect whether client expects JSON (AJAX) or a normal browser form submit
-function client_expects_json(): bool {
+function client_expects_json(): bool
+{
     $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
     $xhr    = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
     if (stripos($accept, 'application/json') !== false) return true;
@@ -96,8 +98,12 @@ if (!file_exists($db_path)) {
 require_once $db_path;
 
 // After migration, ensure $conn exists and is mysqli
-if (!isset($conn) || !($conn instanceof mysqli)) {
-    if ($expectsJson) json_out(['success' => false, 'error' => 'Database connection missing.']);
+require_once $db_path;
+
+try {
+    $conn = db_connect();
+} catch (Throwable $e) {
+    if ($expectsJson) json_out(['success' => false, 'error' => 'Database connection failed: ' . $e->getMessage()]);
     while (ob_get_level()) ob_end_clean();
     header('Location: index.php');
     exit;
@@ -139,7 +145,8 @@ if ($acc_id === '' || $password === '') {
 }
 
 // Password verification logic
-function verify_password_candidate($plain, $stored) {
+function verify_password_candidate($plain, $stored)
+{
     if ($stored === null) return false;
     // hashed passwords from password_hash() typically start with $
     if ($stored !== '' && $stored[0] === '$') {
@@ -164,16 +171,16 @@ if ($colCheck) {
     while ($c = mysqli_fetch_assoc($cols)) $availCols[] = $c['Field'];
     mysqli_stmt_close($colCheck);
 } else {
-    $availCols = ['acc_id','acc_name','password','acc_role'];
+    $availCols = ['acc_id', 'acc_name', 'password', 'acc_role'];
 }
 
-$want = ['acc_id','acc_name'];
+$want = ['acc_id', 'acc_name'];
 if (in_array('password_hash', $availCols)) $want[] = 'password_hash';
 if (in_array('password',      $availCols)) $want[] = 'password';
 if (in_array('acc_role',      $availCols)) $want[] = 'acc_role';
 
-$sql = "SELECT " . implode(", ", array_map(fn($c)=>"`$c`", $want)) .
-       " FROM `accounts` WHERE `acc_id` = ? LIMIT 1";
+$sql = "SELECT " . implode(", ", array_map(fn($c) => "`$c`", $want)) .
+    " FROM `accounts` WHERE `acc_id` = ? LIMIT 1";
 
 $stmt = @mysqli_prepare($conn, $sql);
 if ($stmt) {
@@ -211,16 +218,16 @@ if (!$account) {
         while ($c = mysqli_fetch_assoc($rcols)) $availAdmins[] = $c['Field'];
         mysqli_stmt_close($stmtCols);
     } else {
-        $availAdmins = ['acc_id','name','password','role'];
+        $availAdmins = ['acc_id', 'name', 'password', 'role'];
     }
 
-    $wantA = ['acc_id','name'];
+    $wantA = ['acc_id', 'name'];
     if (in_array('password_hash', $availAdmins)) $wantA[] = 'password_hash';
     if (in_array('password',      $availAdmins)) $wantA[] = 'password';
     if (in_array('role',          $availAdmins)) $wantA[] = 'role';
 
-    $sql2 = "SELECT " . implode(", ", array_map(fn($c)=>"`$c`", $wantA)) .
-            " FROM `admins` WHERE `acc_id` = ? LIMIT 1";
+    $sql2 = "SELECT " . implode(", ", array_map(fn($c) => "`$c`", $wantA)) .
+        " FROM `admins` WHERE `acc_id` = ? LIMIT 1";
 
     $stmt2 = @mysqli_prepare($conn, $sql2);
 
@@ -238,7 +245,8 @@ if (!$account) {
                 $displayName   = $row['name'] ?? $acc_id;
                 $roleRawAdmin  = $row['role'] ?? null;
 
-                $q = @mysqli_prepare($conn,
+                $q = @mysqli_prepare(
+                    $conn,
                     "SELECT acc_name, acc_role FROM accounts WHERE acc_id = ? LIMIT 1"
                 );
 
@@ -276,7 +284,7 @@ if (!$account) {
 
 if (!$account) {
     $msg = 'Invalid account ID or password.';
-    if (!empty($errors)) $msg .= ' (DB: '.implode(' | ', $errors).')';
+    if (!empty($errors)) $msg .= ' (DB: ' . implode(' | ', $errors) . ')';
     if ($expectsJson) {
         json_out(['success' => false, 'error' => $msg]);
     } else {
@@ -296,8 +304,10 @@ $roleClean = str_replace([' ', '_', '-'], '', $roleRaw);
 if ($account['source'] === 'admins') {
     if (strpos($roleClean, 'superadmin') !== false) {
         $roleNorm = 'super_admin';
-    } elseif (strpos($roleClean, 'admin') !== false ||
-              strpos($roleClean, 'instructor') !== false) {
+    } elseif (
+        strpos($roleClean, 'admin') !== false ||
+        strpos($roleClean, 'instructor') !== false
+    ) {
         $roleNorm = 'admin';
     } else {
         $roleNorm = 'admin';
@@ -344,9 +354,8 @@ session_regenerate_id(true);
 
 // Build redirect target (client will perform redirect)
 $redirect =
-    ($roleNorm === 'super_admin') ? 'super_admin.php' :
-    ($roleNorm === 'admin'       ? 'admin.php'       :
-                                   'index.php');
+    ($roleNorm === 'super_admin') ? 'super_admin.php' : ($roleNorm === 'admin'       ? 'admin.php'       :
+        'index.php');
 
 // If client expects JSON (AJAX), return JSON as before
 if ($expectsJson) {

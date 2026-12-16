@@ -1,6 +1,7 @@
 <?php
 // generate_ticket.php
 session_start();
+require_once __DIR__ . '/includes/theme.php';
 
 // helper to sanitize output
 function clean($v) {
@@ -67,17 +68,18 @@ if (!$seat_number) {
 $dep_read = @date('D, M j, Y', strtotime($departure_date_raw)) ?: $departure_date_raw;
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<?php echo htmlspecialchars(tours_theme_current(), ENT_QUOTES, 'UTF-8'); ?>">
 <head>
   <meta charset="utf-8">
   <title>Practice Ticket — <?php echo $pnr; ?></title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="<?php echo tours_theme_current() === 'light' ? '#FAFBFD' : '#0A161A'; ?>">
   <link href="https://fonts.googleapis.com/css?family=Inter:400,600,700" rel="stylesheet">
   <style>
     body { font-family: Inter, Arial, sans-serif; background:#f4f7fb; padding:28px; }
     .ticket-wrap { max-width:920px; margin:0 auto; }
     .ticket { border-radius:12px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.08); background:#fff; }
-    .top { display:flex; padding:18px 22px; align-items:center; gap:16px; background:linear-gradient(90deg,#0b66ff,#3dd6c1); color:#fff; }
+    .top { display:flex; padding:18px 22px; align-items:center; gap:16px; background:linear-gradient(90deg,#0F2C59,#2B7BBB); color:#fff; }
     .logo { font-weight:700; font-size:18px; letter-spacing:1px; }
     .pnr { margin-left:auto; text-align:right; font-weight:600; }
     .body { display:flex; gap:14px; padding:18px; }
@@ -91,13 +93,14 @@ $dep_read = @date('D, M j, Y', strtotime($departure_date_raw)) ?: $departure_dat
     .chip span { color:#444; font-size:15px; }
     .info .row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
     .footer { display:flex; gap:12px; padding:16px; background:#fafafa; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-    .btn-print { background:#0b66ff; color:#fff; padding:10px 14px; border-radius:8px; text-decoration:none; font-weight:600; }
+    .btn-print { background:#FF8C00; color:#0A161A; padding:10px 14px; border-radius:8px; text-decoration:none; font-weight:600; }
     .small { font-size:13px; color:#666; }
     @media (max-width:820px) {
       .body { flex-direction:column; }
       .right { width:100%; }
     }
   </style>
+  <?php tours_theme_head(); ?>
 </head>
 <body>
   <div class="ticket-wrap">
@@ -143,7 +146,7 @@ $dep_read = @date('D, M j, Y', strtotime($departure_date_raw)) ?: $departure_dat
             <div style="display:flex;justify-content:space-between;"><strong>Boarding</strong><span><?php echo $boarding_time; ?></span></div>
           </div>
 
-          <div style="margin-top:12px;background:#fff;padding:10px;border-radius:8px;box-shadow:0 6px 18px rgba(11,102,255,0.06);">
+          <div style="margin-top:12px;background:#fff;padding:10px;border-radius:8px;box-shadow:0 6px 18px rgba(43,123,187,0.08);">
             <div style="font-size:12px;color:#666;margin-bottom:8px;">NOTES</div>
             <div class="small">This ticket is generated for practice only and is not a real reservation.</div>
           </div>
@@ -158,7 +161,7 @@ $dep_read = @date('D, M j, Y', strtotime($departure_date_raw)) ?: $departure_dat
 
         <div style="display:flex;align-items:center;gap:12px;">
           <a href="#" class="btn-print" onclick="window.print(); return false;">Print / Save as PDF</a>
-          <a href="index.php" class="small" style="text-decoration:none;color:#0b66ff;">Back to site</a>
+          <a href="index.php" class="small" style="text-decoration:none;color:#2B7BBB;">Back to site</a>
         </div>
       </div>
     </div>

@@ -4,7 +4,6 @@
 // This version assumes templates/header.php and templates/footer.php already output the page <head> and top nav/footer.
 // So we only output content + scoped CSS/JS to avoid duplication.
 
-include('templates/header.php');
 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 
 // Ensure CSRF token exists (needed by generate_ticket.php)
@@ -28,140 +27,283 @@ function is_logged_in() {
     return false;
 }
 
-// If not logged in — show login prompt and stop further processing.
-if (!is_logged_in()) {
+function takequiz_render_styles() {
     ?>
-    <style>
-      :root{
-        --bg-900:#071428; --bg-800:#071b2a; --panel: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
-        --muted:#98a0b3; --accent-1:#1976d2; --accent-2:#0b84ff; --text:#e6eef8; --card-border:rgba(255,255,255,0.03);
-      }
-      body { background: linear-gradient(180deg,var(--bg-900),var(--bg-800)); color:var(--text); font-family: "Roboto", sans-serif; }
-      .sa-container{ max-width:1200px; margin:32px auto; padding:0 18px 64px; }
-      .sa-card{ background:var(--panel); border-radius:14px; padding:18px; border:1px solid var(--card-border); box-shadow:0 10px 30px rgba(2,6,23,0.7); color:var(--text); }
-      .sa-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; padding-left:8px; }
-      .sa-top .badge{ width:46px;height:46px;border-radius:10px;background:linear-gradient(135deg,var(--accent-1),var(--accent-2));display:flex;align-items:center;justify-content:center;color:white;font-weight:800;}
-      .sa-grid{ display:grid; grid-template-columns:1fr 360px; gap:18px; align-items:start; }
-      @media (max-width:1024px){ .sa-grid{ grid-template-columns:1fr; } }
-      .center{ text-align:center; }
-      .small-note{ color:var(--muted); font-size:13px; }
-      .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:8px 12px; border-radius:10px; font-weight:700; cursor:pointer; text-transform:none; border:none; }
-      .btn--primary{ background: linear-gradient(90deg,var(--accent-1),var(--accent-2)); color:#fff; box-shadow:0 10px 28px rgba(11,132,255,0.10); }
-      .btn--ghost{ background:transparent; color:var(--text); border:1px solid rgba(255,255,255,0.06); }
-      .modal { z-index: 9999 !important; }
-      .modal-overlay { z-index: 9998 !important; background: rgba(0,0,0,0.6) !important; }
-      #loginModal .modal-content { background: linear-gradient(90deg,var(--accent-1),var(--accent-2)); color:#fff; border-radius:8px; }
-      #loginModal .input-field label, #loginModal .input-field .prefix, #loginModal h5 { color:#fff !important; }
-    </style>
+<style>
+/* ---------------- Quizzes page ---------------- */
+.quizzes-page { padding: 36px 0 64px; flex: 1; }
+.quizzes-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 26px;
+}
+.quizzes-hero-left { display: flex; align-items: center; gap: 16px; }
+.page-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--grad);
+  color: #fff;
+  box-shadow: 0 16px 30px -14px rgba(43, 123, 187, 0.9);
+  flex-shrink: 0;
+}
+.page-icon .material-icons { font-size: 26px; }
+.quizzes-hero h1 { font-size: clamp(1.5rem, 2.6vw, 2rem); margin: 0 0 3px; }
+.quizzes-hero .sub { color: var(--muted); font-size: 0.9rem; }
+.quizzes-hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-    <div class="sa-container">
-      <div class="sa-top">
-        <div style="display:flex;gap:12px;align-items:center;">
-          <div class="badge">SA</div>
-          <div>
-            <div style="font-weight:700;font-size:18px;color:var(--text)">Available Quizzes</div>
-            <div class="small-note">Welcome, Guest</div>
-          </div>
-        </div>
+.quizzes-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 22px;
+  align-items: start;
+}
+@media (max-width: 980px) { .quizzes-layout { grid-template-columns: 1fr; } }
 
-        <div style="display:flex;gap:10px;align-items:center;">
-          <div class="small-note" style="color:#cbd5e1">Not logged in</div>
-          <a class="btn btn--ghost modal-trigger" href="index.php#loginModal">Log In</a>
+.list-card { padding: 24px; }
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.list-head h2 { font-size: 1.08rem; margin: 0 0 2px; }
+.list-head .sub { color: var(--muted); font-size: 0.83rem; }
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.count-pill strong { color: var(--brand-2); }
+
+.quiz-list { display: flex; flex-direction: column; gap: 12px; }
+.quiz-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid var(--border);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+.quiz-row:hover { background: rgba(255, 255, 255, 0.055); border-color: var(--border-strong); transform: translateY(-1px); }
+.quiz-code {
+  width: 76px;
+  min-width: 76px;
+  padding: 10px 8px;
+  text-align: center;
+  border-radius: 14px;
+  background: var(--grad-soft);
+  border: 1px solid rgba(43, 123, 187, 0.28);
+  color: #D6E9F7;
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+.quiz-code .small-note { font-size: 0.68rem; color: var(--muted); display: block; margin-top: 2px; }
+.quiz-info { flex: 1; min-width: 0; }
+.quiz-title { font-weight: 700; font-size: 0.98rem; color: #fff; margin-bottom: 4px; }
+.quiz-meta { color: var(--muted); font-size: 0.82rem; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.quiz-meta .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--muted-2); display: inline-block; }
+.quiz-actions {
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 7px;
+  text-align: right;
+}
+.quiz-actions .btn,
+.quiz-actions .btn-ghost,
+.quiz-actions .view-submissions-btn {
+  min-height: 36px;
+  padding: 7px 15px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}
+.quiz-actions .small-note { font-size: 0.74rem; }
+.view-submissions-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(43, 123, 187, 0.35);
+  background: rgba(43, 123, 187, 0.1);
+  color: #BFE0F5;
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.view-submissions-btn:hover { background: rgba(43, 123, 187, 0.2); border-color: rgba(43, 123, 187, 0.55); }
+
+.empty-state { text-align: center; padding: 46px 24px; }
+.empty-state .empty-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--brand-2);
+}
+.empty-state .empty-icon .material-icons { font-size: 30px; }
+.empty-state h3 { font-size: 1.12rem; margin-bottom: 8px; }
+.empty-state p { color: var(--muted); font-size: 0.9rem; max-width: 460px; margin: 0 auto 20px; line-height: 1.7; }
+.empty-state .empty-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+.aside-card { padding: 22px; position: sticky; top: 92px; }
+.aside-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.aside-head h2 { font-size: 1rem; margin: 0 0 2px; }
+.aside-head .sub { color: var(--muted); font-size: 0.8rem; }
+.aside-total {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1;
+  background: linear-gradient(90deg, #8CC5F0, #2B7BBB);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+.stat-tile {
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+.stat-tile strong { display: block; font-size: 1.15rem; font-weight: 800; color: #fff; line-height: 1.2; }
+.stat-tile span { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.stat-tile.good strong { color: #6ee7b7; }
+.stat-tile.bad strong { color: #fca5a5; }
+.aside-links { display: flex; flex-direction: column; gap: 8px; }
+.aside-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text) !important;
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.aside-link:hover { background: var(--surface-3); border-color: var(--border-strong); transform: translateY(-1px); }
+.aside-link .material-icons { font-size: 18px; color: var(--brand-2); }
+.aside-link.danger { color: #fca5a5 !important; }
+.aside-link.danger .material-icons { color: #fca5a5; }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.status-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-pill.ok { color: #6ee7b7; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.25); }
+.status-pill.pending { color: #FFB800; background: rgba(255, 140, 0, 0.12); border: 1px solid rgba(255, 140, 0, 0.28); }
+
+/* Ticket preview modal */
+.modalTicket {
+  width: min(980px, calc(100vw - 28px));
+  height: min(88vh, 840px);
+  max-height: 88vh;
+}
+.modalTicket .modal-content { padding: 0 !important; overflow: hidden !important; display: flex; }
+.modalTicket iframe { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+.modalTicket .modal-footer { flex-shrink: 0; }
+
+@media (max-width: 680px) {
+  .quiz-row { flex-wrap: wrap; }
+  .quiz-actions { min-width: 0; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+  .quiz-actions > * { text-align: left; }
+  .quizzes-hero-actions { width: 100%; }
+  .aside-card { position: static; }
+}
+</style>
+<?php
+}
+
+if (!is_logged_in()) {
+    include('templates/header.php');
+    takequiz_render_styles();
+    ?>
+<main class="quizzes-page">
+  <div class="container">
+    <div class="quizzes-hero">
+      <div class="quizzes-hero-left">
+        <div class="page-icon"><i class="material-icons">quiz</i></div>
+        <div>
+          <h1>Available Quizzes</h1>
+          <div class="sub">Sign in to view and take your assigned quizzes.</div>
         </div>
       </div>
-
-      <div class="sa-grid">
-        <div>
-          <div class="sa-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <div style="font-weight:700; font-size:16px;color:var(--text)">Quizzes</div>
-                <div class="small-note">Click <strong>Open Login</strong> to sign in and view available quizzes.</div>
-              </div>
-              <div class="small-note" style="color:#cbd5e1">Total: —</div>
-            </div>
-
-            <div style="padding:48px 12px;" class="center">
-              <h5 style="margin-bottom:8px;color:var(--text)">Please log in to view quizzes</h5>
-              <p class="small-note" style="max-width:640px;margin:0 auto 18px;">
-                If you already have an account, click <strong>Log In</strong> in the header (or use the form that opened). If you don't yet have an account, please register / contact your instructor.
-              </p>
-
-              <div style="display:flex;gap:12px;justify-content:center;margin-top:14px;">
-                <a class="btn btn--ghost" href="index.php">Home</a>
-                <button class="btn btn--primary modal-trigger" id="openLoginBtn" type="button">Open Login</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <aside>
-          <div class="sa-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <div style="font-weight:700;color:var(--text)">Overview</div>
-                <div class="small-note">Quick stats for your quizzes</div>
-              </div>
-              <div style="font-size:42px;color:var(--accent-2);font-weight:800">—</div>
-            </div>
-
-            <div style="margin-top:12px" class="sa-stats">
-              <div style="display:flex;gap:8px">
-                <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;margin-right:8px;text-align:center">
-                  <div style="font-weight:800;font-size:18px">—</div>
-                  <div class="small-note">Total</div>
-                </div>
-                <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;margin-right:8px;text-align:center">
-                  <div style="font-weight:800;color:#7ade7a;font-size:18px">—</div>
-                  <div class="small-note">Submitted</div>
-                </div>
-                <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;text-align:center">
-                  <div style="font-weight:800;color:#ff8a80;font-size:18px">—</div>
-                  <div class="small-note">Not Submitted</div>
-                </div>
-              </div>
-            </div>
-
-            <div style="margin-top:12px; display:flex;flex-direction:column;gap:8px;">
-              <a class="btn btn--ghost" href="students_edit.php"><i class="material-icons" style="vertical-align:middle;margin-right:8px">person</i> My Student Profile</a>
-              <a class="btn btn--ghost" href="logout.php"><i class="material-icons" style="vertical-align:middle;margin-right:8px">logout</i> Logout</a>
-            </div>
-          </div>
-        </aside>
+      <div class="quizzes-hero-actions">
+        <a href="index.php" class="btn-ghost"><i class="material-icons">home</i> Home</a>
+        <button type="button" class="btn" onclick="openLoginModal()"><i class="material-icons">login</i> Log In</button>
       </div>
     </div>
 
-    <script>
-    document.addEventListener("DOMContentLoaded", function(){
-      try {
-        if (typeof M !== 'undefined' && M.Modal) {
-          var elems = document.querySelectorAll('.modal');
-          M.Modal.init(elems, { dismissible: false, opacity: 0.65, inDuration: 180, outDuration: 120 });
+    <div class="quizzes-layout">
+      <section class="card list-card">
+        <div class="empty-state">
+          <div class="empty-icon"><i class="material-icons">lock</i></div>
+          <h3>Please log in to view quizzes</h3>
+          <p>Quizzes are assigned to your student section. Sign in with your account to see what's available and check your submission status.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn" onclick="openLoginModal()"><i class="material-icons">login</i> Open Login</button>
+            <a href="index.php" class="btn-ghost"><i class="material-icons">arrow_back</i> Back to Home</a>
+          </div>
+        </div>
+      </section>
 
-          var loginEl = document.getElementById('loginModal');
-          if (loginEl) {
-            var inst = M.Modal.getInstance(loginEl) || M.Modal.init(loginEl, { dismissible:false, opacity:0.65 });
-            try { inst.open(); } catch(e) {}
-          }
-
-          var openBtn = document.getElementById('openLoginBtn');
-          if (openBtn) openBtn.addEventListener('click', function(){ try { inst.open(); } catch(e){} });
-
-          var startBtn = document.getElementById('startQuizBtn');
-          if (startBtn) startBtn.addEventListener('click', function(){ try { inst.open(); } catch(e){} });
-        } else {
-          try {
-            $('.modal').modal({ dismissible:false, opacity:0.65 });
-            $('#loginModal').modal('open');
-          } catch(e) { console.warn('Modal fallback failed', e); }
-        }
-      } catch (err) {
-        console.error('Error initializing login modal', err);
-      }
-    });
-    </script>
-
-    <?php
+      <aside class="aside-card card">
+        <div class="aside-head">
+          <div>
+            <h2>Overview</h2>
+            <div class="sub">Quick stats for your quizzes</div>
+          </div>
+          <div class="aside-total">—</div>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-tile"><strong>—</strong><span>Total</span></div>
+          <div class="stat-tile good"><strong>—</strong><span>Submitted</span></div>
+          <div class="stat-tile bad"><strong>—</strong><span>Pending</span></div>
+        </div>
+        <div class="aside-links">
+          <a class="aside-link" href="students_edit.php"><i class="material-icons">person</i> My Student Profile</a>
+          <a class="aside-link danger" href="logout.php"><i class="material-icons">logout</i> Logout</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+<?php
     include('templates/footer.php');
     exit;
 }
@@ -188,11 +330,6 @@ foreach ($sessionCandidates as $key => $val) {
     }
 }
 
-echo "<!-- DEBUG session IDs: ";
-foreach ($sessionCandidates as $k => $v) {
-    echo $k . '=' . htmlspecialchars((string)$v) . ' ';
-}
-echo "| chosen_key=" . htmlspecialchars((string)$currentAccKey) . " chosen_id=" . htmlspecialchars((string)$currentAccId) . " -->\n";
 
 // DB connection
 $host = 'localhost';
@@ -250,7 +387,6 @@ if ($currentAccId !== null && $currentAccId !== '') {
             $secStmt->close();
         } else {
             error_log("Failed to prepare students section lookup: " . $conn->error);
-            echo "<!-- DEBUG: failed to prepare students section lookup: " . htmlspecialchars($conn->error) . " -->\n";
         }
     } else {
         // fallback: try matching by name-like column if we have acc_name in session
@@ -269,7 +405,6 @@ if ($currentAccId !== null && $currentAccId !== '') {
                 $secStmt->close();
             }
         } else {
-            echo "<!-- DEBUG: students table columns: " . htmlspecialchars(json_encode($studentsCols)) . " -->\n";
         }
     }
 
@@ -283,7 +418,6 @@ if ($currentAccId !== null && $currentAccId !== '') {
         $secQ->free();
     }
 
-    echo "<!-- DEBUG currentAccId=" . htmlspecialchars($currentAccId) . " student_section=" . htmlspecialchars((string)$student_section) . " quiz_sections=" . htmlspecialchars(json_encode($sectionsForDebug)) . " -->\n";
 
     // --- (3) Strict: only quizzes explicitly assigned to the student's section (no global quizzes) ---
     if (!empty($student_section)) {
@@ -338,7 +472,6 @@ if ($currentAccId !== null && $currentAccId !== '') {
         foreach ($quizzes as $qq) {
             $dbgList[] = ['id' => $qq['quiz_id'], 'title' => $qq['title'], 'section' => $qq['raw_section']];
         }
-        echo "<!-- DEBUG strict_matched_quizzes=" . htmlspecialchars(json_encode($dbgList)) . " -->\n";
 
         // Also keep existing submitted_flights debug (unchanged)
         $dbg = $conn->prepare("SELECT DISTINCT quiz_id FROM submitted_flights WHERE acc_id = ?");
@@ -349,13 +482,11 @@ if ($currentAccId !== null && $currentAccId !== '') {
             $ids = [];
             while ($r = $dbgRes->fetch_assoc()) $ids[] = $r['quiz_id'];
             $dbg->close();
-            echo "<!-- DEBUG submitted_quiz_ids_for_acc_id=" . htmlspecialchars($currentAccId) . ": " . htmlspecialchars(implode(',', $ids)) . " -->\n";
         }
 
     } else {
         // Student section not found — return no quizzes (strict behavior)
         $quizzes = [];
-        echo "<!-- DEBUG: No student_section found for acc_id=" . htmlspecialchars($currentAccId) . " — returning NO quizzes (strict mode) -->\n";
     }
 
 } else {
@@ -421,241 +552,71 @@ foreach ($quizzes as $q) {
     }
 }
 $notSubmitted = $total - $submittedCount;
+include('templates/header.php');
+takequiz_render_styles();
 ?>
-
-<style>
-:root{
-  --sa-bg: #071428;
-  --sa-bg2: #071826;
-  --sa-text: #e6eef8;
-  --sa-muted: #98a0b3;
-  --sa-accent: #1976d2;
-  --sa-accent-2: #0b84ff;
-}
-
-body {
-  background: linear-gradient(180deg, var(--sa-bg) 0%, var(--sa-bg2) 100%);
-  color: var(--sa-text);
-  font-family: "Roboto", "Helvetica", Arial, sans-serif;
-  min-height: 100vh;
-}
-
-.sa-container {
-  max-width: 1200px;
-  margin: 32px auto;
-  padding: 0 18px;
-}
-
-.sa-card {
-  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
-  border-radius: 14px;
-  padding: 20px;
-  border: 1px solid rgba(255,255,255,0.05);
-  box-shadow: 0 8px 30px rgba(2,6,23,0.6);
-  color: var(--sa-text);
-}
-
-.sa-top {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  gap:12px;
-  margin-bottom:12px;
-}
-
-.sa-grid { display:grid; grid-template-columns: 1fr 320px; gap:18px; align-items:start; }
-@media (max-width:980px) { .sa-grid { grid-template-columns: 1fr; } }
-
-.quiz-list { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
-.quiz-row {
-  display:flex;
-  gap:14px;
-  align-items:center;
-  padding:12px;
-  border-radius:10px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.01), transparent);
-  border:1px solid rgba(255,255,255,0.02);
-}
-.quiz-code {
-  width:86px;
-  text-align:center;
-  font-weight:800;
-  font-size:16px;
-  padding:8px;
-  border-radius:8px;
-  background: rgba(255,255,255,0.02);
-  color:#fff;
-  box-shadow: inset 0 -4px 12px rgba(0,0,0,0.25);
-}
-.quiz-title { font-weight:700; font-size:15px; color:#fff; }
-.quiz-meta { color:#98a0b3; font-size:13px; margin-top:6px; }
-
-.quiz-actions {
-  min-width:200px;
-  display:flex;
-  flex-direction:column;
-  justify-content:center;
-  align-items:flex-end;
-  gap:8px;
-}
-
-.btn {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:8px;
-  padding:8px 12px;
-  border-radius:10px;
-  font-weight:700;
-  text-transform:none;
-  cursor:pointer;
-}
-
-.btn--primary {
-  background: linear-gradient(180deg,#1976d2,#0b84ff);
-  color:white;
-  border:none;
-}
-
-.btn--ghost {
-  background:transparent;
-  color:#e6eef8;
-  border:1px solid rgba(255,255,255,0.06);
-}
-
-.view-submissions-btn {
-  background:transparent;
-  color:#0b84ff;
-  border:1px dashed rgba(11,132,255,0.12);
-  padding:6px 10px;
-  border-radius:8px;
-  cursor:pointer;
-  font-weight:700;
-}
-
-.small-note { color:#98a0b3; font-size:13px; }
-
-.modal .modal-content { color: #e6eef8; background: transparent; }
-
-.btn--ghost,
-.btn-flat,
-.btn-transparent {
-  background: transparent !important;
-  color: #e6eef8 !important;
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 10px;
-  box-shadow: none !important;
-}
-
-.btn--ghost:hover,
-.btn-flat:hover,
-.btn-transparent:hover {
-  background: linear-gradient(180deg,#1976d2,#0b84ff) !important;
-  color: #fff !important;
-  border-color: transparent !important;
-}
-
-.btn--ghost:focus,
-.btn--ghost:active,
-.btn-flat:focus,
-.btn-flat:active,
-.btn-transparent:focus,
-.btn-transparent:active {
-  background: linear-gradient(180deg,#1976d2,#0b84ff) !important;
-  color: #fff !important;
-}
-
-.waves-effect .waves-ripple {
-  background: rgba(11, 132, 255, 0.35) !important;
-}
-.modal.modal-fixed-footer .modal-content{
-  height: 100% !important;
-}
-.tall-modal {
-  max-height: 100% !important;
-  height: 85% !important;
-  top: 2% !important;
-}
-
-.tall-modal .modal-content {
-  overflow: hidden;
-}
-.modalTicket{
-  width: 80% !important;
-  overflow: hidden !important;
-  box-shadow: none !important;
-}
-.modal-content{
-  overflow: hidden !important;
-}
-.modalTicket, .modal-footer{
-  background-color: transparent !important;
-}
-.modal .modal-footer .btn-flat{
-  margin-right: 20px;
-}
-</style>
-
-<div class="sa-container">
-  <div class="sa-top">
-    <div style="display:flex;gap:12px;align-items:center;">
-      <div style="width:46px;height:46px;border-radius:8px;background:linear-gradient(135deg,#1976d2,#0b84ff);display:flex;align-items:center;justify-content:center;font-weight:700;color:white;">SA</div>
-      <div>
-        <div style="font-weight:700;font-size:18px;color:#fff">Available Quizzes</div>
-        <div class="small-note">Welcome, <?php echo h(!empty($_SESSION['acc_name']) ? $_SESSION['acc_name'] : 'Student'); ?></div>
+<main class="quizzes-page">
+  <div class="container">
+    <div class="quizzes-hero">
+      <div class="quizzes-hero-left">
+        <div class="page-icon"><i class="material-icons">airplane_ticket</i></div>
+        <div>
+          <h1>Available Quizzes</h1>
+          <div class="sub">Welcome back, <?php echo h(!empty($_SESSION['acc_name']) ? $_SESSION['acc_name'] : 'Student'); ?></div>
+        </div>
+      </div>
+      <div class="quizzes-hero-actions">
+        <a class="btn-ghost" href="students_edit.php"><i class="material-icons">person</i> Profile</a>
+        <a class="btn" href="logout.php"><i class="material-icons">logout</i> Logout</a>
       </div>
     </div>
 
-    <div style="display:flex;gap:10px;align-items:center;">
-      <div class="small-note" style="color:#cbd5e1">Logged in as <strong style="color:#fff"><?php echo h(!empty($_SESSION['acc_name']) ? $_SESSION['acc_name'] : 'Student'); ?></strong></div>
-      <a class="btn btn--ghost" href="students_edit.php"><i class="material-icons" style="font-size:18px;color:#fff;margin-right:6px;vertical-align:middle">person</i>Profile</a>
-      <a class="btn btn--primary" href="logout.php"><i class="material-icons" style="font-size:18px;color:#fff;margin-right:6px;vertical-align:middle">logout</i>Logout</a>
-    </div>
-  </div>
-
-  <div class="sa-grid">
-    <div>
-      <div class="sa-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div class="quizzes-layout">
+      <section class="card list-card">
+        <div class="list-head">
           <div>
-            <div style="font-weight:700; font-size:16px;color:#fff">Quizzes</div>
-            <div class="small-note">Click <strong>Take Quiz</strong> to start (if you haven't submitted).</div>
+            <h2>Quizzes</h2>
+            <div class="sub">Click <strong>Take Quiz</strong> to start — submitted quizzes can be reviewed anytime.</div>
           </div>
-          <div class="small-note" style="color:#cbd5e1">Total: <strong><?php echo h($total); ?></strong></div>
+          <span class="count-pill"><i class="material-icons" style="font-size:16px">fact_check</i> Total: <strong><?php echo h($total); ?></strong></span>
         </div>
 
         <div class="quiz-list">
           <?php if (empty($quizzes)): ?>
-            <div class="center" style="padding:28px;color:#98a0b3">No quizzes available yet.</div>
+            <div class="empty-state">
+              <div class="empty-icon"><i class="material-icons">inbox</i></div>
+              <h3>No quizzes available yet</h3>
+              <p>Your instructor hasn't published a quiz for your section yet. Check back soon.</p>
+            </div>
           <?php else: ?>
             <?php foreach ($quizzes as $q):
                 $submissionCount = isset($q['submission_count']) ? (int)$q['submission_count'] : 0;
                 $isSubmitted     = $submissionCount > 0;
-                $numQuestions    = isset($q['num_questions']) ? (int)$q['num_questions'] : 0;
                 $duration        = isset($q['duration']) ? (int)$q['duration'] : 0;
                 $numItems        = isset($q['num_items']) ? (int)$q['num_items'] : 0;
+                $numQuestions    = (isset($q['num_questions']) && (int)$q['num_questions'] > 0) ? (int)$q['num_questions'] : $numItems;
                 $quizPublicId    = !empty($q['public_id']) ? $q['public_id'] : $q['quiz_id'];
             ?>
             <div class="quiz-row">
               <div class="quiz-code">
-                <div><?php echo h(strtoupper($q['code'] ?: 'REF')); ?></div>
-                <div class="small-note"><?php echo h($numItems); ?> item<?php echo ($numItems == 1) ? '' : 's'; ?></div>
+                <?php echo h(strtoupper($q['code'] ?: 'REF')); ?>
+                <span class="small-note"><?php echo h($numItems); ?> item<?php echo ($numItems == 1) ? '' : 's'; ?></span>
               </div>
 
-              <div style="flex:1">
+              <div class="quiz-info">
                 <div class="quiz-title"><?php echo h($q['title']); ?></div>
                 <div class="quiz-meta">
-                  <?php echo h($numQuestions); ?> question<?php echo $numQuestions == 1 ? '' : 's'; ?> &middot; <?php echo h($duration); ?> min
+                  <span><?php echo h($numQuestions); ?> question<?php echo $numQuestions == 1 ? '' : 's'; ?></span>
+                  <span class="dot"></span>
+                  <span><?php echo h($duration); ?> min</span>
                 </div>
               </div>
 
               <div class="quiz-actions">
                 <?php if ($isSubmitted): ?>
-                  <div style="color:#7ade7a; font-weight:700">Submitted</div>
+                  <span class="status-pill ok">Submitted</span>
                   <?php if (!empty($q['submitted_at'])): ?>
-                    <div class="small-note">on <?php echo h(date('M j, Y H:i', strtotime($q['submitted_at']))); ?></div>
-                  <?php else: ?>
-                    <div class="small-note">&nbsp;</div>
+                    <div class="small-note"><?php echo h(date('M j, Y H:i', strtotime($q['submitted_at']))); ?></div>
                   <?php endif; ?>
 
                   <?php
@@ -664,123 +625,104 @@ body {
                     $firstFlight    = $flightsForQuiz[0] ?? null;
                   ?>
 
-                  <div style="margin-top:8px">
-                    <?php if ($firstFlight): ?>
-                      <button
-                        type="button"
-                        class="view-submissions-btn view-ticket-btn"
-                        data-url="submitted_ticket.php?id=<?php echo (int)$firstFlight['id']; ?>"
-                      >
-                        View ticket
-                      </button>
-                    <?php else: ?>
-                      <div class="small-note">No submission data available.</div>
-                    <?php endif; ?>
-                  </div>
+                  <?php if ($firstFlight): ?>
+                    <button
+                      type="button"
+                      class="view-submissions-btn view-ticket-btn"
+                      data-url="submitted_ticket.php?id=<?php echo (int)$firstFlight['id']; ?>"
+                    >
+                      <i class="material-icons" style="font-size:15px">visibility</i> View ticket
+                    </button>
+                  <?php else: ?>
+                    <div class="small-note">No submission data available.</div>
+                  <?php endif; ?>
                 <?php else: ?>
-                  <div style="color:#ff8a80; font-weight:700">Not submitted</div>
-                  <div class="small-note">&nbsp;</div>
-                  <div style="margin-top:8px">
-                    <a class="btn btn--primary" href="ticket.php?id=<?php echo urlencode($quizPublicId); ?>">Take Quiz</a>
-                  </div>
+                  <span class="status-pill pending">Not submitted</span>
+                  <a class="btn btn--primary" href="ticket.php?id=<?php echo urlencode($quizPublicId); ?>">
+                    <i class="material-icons">play_arrow</i> Take Quiz
+                  </a>
                 <?php endif; ?>
               </div>
             </div>
             <?php endforeach; ?>
           <?php endif; ?>
         </div>
-      </div>
-    </div>
+      </section>
 
-    <aside>
-      <div class="sa-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+      <aside class="aside-card card">
+        <div class="aside-head">
           <div>
-            <div style="font-weight:700;color:#fff">Overview</div>
-            <div class="small-note">Quick stats for your quizzes</div>
+            <h2>Overview</h2>
+            <div class="sub">Quick stats for your quizzes</div>
           </div>
-          <div style="font-size:42px;color:#0b84ff;font-weight:800"><?php echo h($total); ?></div>
+          <div class="aside-total"><?php echo h($total); ?></div>
         </div>
 
-        <div style="margin-top:12px" class="sa-stats" >
-          <div style="display:flex;gap:8px">
-            <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;margin-right:8px;text-align:center">
-              <div style="font-weight:800;font-size:18px"><?php echo h($total); ?></div>
-              <div class="small-note">Total</div>
-            </div>
-            <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;margin-right:8px;text-align:center">
-              <div style="font-weight:800;color:#7ade7a;font-size:18px"><?php echo h($submittedCount); ?></div>
-              <div class="small-note">Submitted</div>
-            </div>
-            <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;text-align:center">
-              <div style="font-weight:800;color:#ff8a80;font-size:18px"><?php echo h($notSubmitted); ?></div>
-              <div class="small-note">Not Submitted</div>
-            </div>
-          </div>
+        <div class="stat-grid">
+          <div class="stat-tile"><strong><?php echo h($total); ?></strong><span>Total</span></div>
+          <div class="stat-tile good"><strong><?php echo h($submittedCount); ?></strong><span>Submitted</span></div>
+          <div class="stat-tile bad"><strong><?php echo h($notSubmitted); ?></strong><span>Pending</span></div>
         </div>
 
-        <div style="margin-top:12px; display:flex;flex-direction:column;gap:8px;">
-          <a class="btn btn--ghost" href="students_edit.php"><i class="material-icons" style="vertical-align:middle;margin-right:8px">person</i> My Student Profile</a>
-          <a class="btn btn--ghost" href="logout.php"><i class="material-icons" style="vertical-align:middle;margin-right:8px">logout</i> Logout</a>
+        <div class="aside-links">
+          <a class="aside-link" href="students_edit.php"><i class="material-icons">person</i> My Student Profile</a>
+          <a class="aside-link danger" href="logout.php"><i class="material-icons">logout</i> Logout</a>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<!-- Ticket preview modal -->
+<div id="ticketModal" class="modal modal-fixed-footer modalTicket">
+  <div class="modal-content">
+    <iframe id="ticketFrame" src="" title="Ticket preview" frameborder="0"></iframe>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn-ghost modal-close">Close</button>
   </div>
 </div>
-    <!-- Ticket modal -->
-    <div id="ticketModal" class="modalTicket modal modal-fixed-footer tall-modal">
-      <div class="modal-content" style="padding:0;">
-        <!-- Simple responsive iframe wrapper -->
-        <div style="position:relative;padding-top:90%;height: 80% !important; overflow:hidden;">
-          <iframe
-            id="ticketFrame"
-            src=""
-            frameborder="0"
-            style="position:absolute;top:0;left:0;width:100%;height:80%;border:0;"
-          ></iframe>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <a href="#!" class="modal-close btn-flat">Close</a>
-      </div>
-    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var ticketModal = document.getElementById('ticketModal');
+  var ticketFrame = document.getElementById('ticketFrame');
+
+  function openTicketModal() {
+    if (!ticketModal) return;
+    ticketModal.classList.remove('hidden');
+    ticketModal.classList.add('open', 'block');
+    ticketModal.style.display = '';
+  }
+  function closeTicketModal() {
+    if (!ticketModal) return;
+    ticketModal.classList.add('hidden');
+    ticketModal.classList.remove('open', 'block');
+    ticketModal.style.display = 'none';
+  }
+
+  document.querySelectorAll('.view-ticket-btn').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      var url = this.getAttribute('data-url');
+      if (!url || !ticketFrame) return;
+      ticketFrame.src = url;
+      openTicketModal();
+    });
+  });
+
+  if (ticketModal) {
+    ticketModal.addEventListener('click', function (e) {
+      if (e.target === ticketModal || e.target.classList.contains('modal-close')) closeTicketModal();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeTicketModal();
+    });
+  }
+});
+</script>
+
 <?php
 $conn->close();
 include('templates/footer.php');
 ?>
-
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  // Init Materialize modals
-  if (typeof M !== 'undefined' && M.Modal) {
-    var elems = document.querySelectorAll('.modal');
-    M.Modal.init(elems, { dismissible: true, opacity: 0.7 });
-  } else if (window.jQuery && typeof jQuery.fn.modal === 'function') {
-    // jQuery fallback if needed
-    jQuery('.modal').modal({ dismissible: true, opacity: 0.7 });
-  }
-
-  var ticketModal = document.getElementById('ticketModal');
-  var ticketFrame = document.getElementById('ticketFrame');
-
-  // Attach click handlers to all "View ticket" buttons
-  document.querySelectorAll('.view-ticket-btn').forEach(function(btn) {
-    btn.addEventListener('click', function(e) {
-      e.preventDefault();
-      var url = this.getAttribute('data-url');
-      if (!url) return;
-
-      // Load the ticket page into iframe
-      ticketFrame.src = url;
-
-      // Open the modal
-      if (typeof M !== 'undefined' && M.Modal) {
-        var inst = M.Modal.getInstance(ticketModal) || M.Modal.init(ticketModal, { dismissible: true, opacity: 0.7 });
-        inst.open();
-      } else if (window.jQuery && typeof jQuery.fn.modal === 'function') {
-        jQuery('#ticketModal').modal('open');
-      }
-    });
-  });
-});
-</script>

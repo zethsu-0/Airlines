@@ -1,0 +1,32 @@
+/* css/tailwind-base.css */
+@import "tailwindcss";
+
+@theme {
+  --color-sa-bg: #F8FAFC;
+  --color-sa-bg2: #F1F5F9;
+  --color-sa-surface: #FFFFFF;
+  --color-sa-surface-2: #F8FAFC;
+  --color-sa-surface-3: #F1F5F9;
+  --color-sa-text: #1E293B;
+  --color-sa-muted: #64748B;
+  --color-sa-accent: #0891B2;
+  --color-sa-accent-2: #67E8F9;
+}
+
+@layer base {
+  body {
+    @apply bg-[var(--color-sa-bg)] text-[var(--color-sa-text)] font-sans antialiased min-h-screen;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-[var(--color-sa-accent)] text-white px-5 py-2.5 rounded-lg font-semibold shadow-sm shadow-sa-accent/10 transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sa-accent)]/50 flex items-center gap-2;
+  }
+  .btn-ghost {
+    @apply bg-transparent text-[var(--color-sa-muted)] border border-[var(--color-sa-surface-2)] rounded-lg px-5 py-2.5 transition-all hover:text-[var(--color-sa-accent)] hover:bg-[var(--color-sa-surface-3)];
+  }
+  .card-surface {
+    @apply bg-[var(--color-sa-surface)] border border-[var(--color-sa-surface-2)] rounded-xl p-6 shadow-sm;
+  }
+}

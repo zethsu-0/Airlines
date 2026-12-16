@@ -501,7 +501,14 @@ try {
 /* -------------------------
    Redirect / show success
 --------------------------*/
-$redirectUrl = 'takequiz.php';
+$acc_role = $_SESSION['acc_role'] ?? $_SESSION['role'] ?? null;
+$is_admin_role = in_array($acc_role, ['admin', 'super_admin'], true);
+
+if ($is_admin_role) {
+    $redirectUrl = 'admin.php';
+} else {
+    $redirectUrl = 'takequiz.php';
+}
 if (!empty($final_public_id)) {
     // include public_id in query so user can copy/share the booking link
     $redirectUrl .= '?pid=' . urlencode($final_public_id);

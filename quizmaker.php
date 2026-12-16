@@ -181,7 +181,7 @@ if (!$conn->connect_error) {
 
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="<?php echo htmlspecialchars(tours_theme_current(), ENT_QUOTES, 'UTF-8'); ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -192,181 +192,425 @@ if (!$conn->connect_error) {
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
   <style>
   :root{
-    --primary-blue:#0b1b2f;      /* deep blackish blue */
-    --accent-blue:#14284a;       /* slightly lighter navy */
-    --soft-blue:#020617;         /* page background */
+    --primary-blue:#0F2C59;
+    --accent-blue:#1B4A80;
+    --soft-blue:#0A161A;
+
+    /* design tokens aligned with index.php */
+    --brand-2:#4FA3E0;
+    --brand-grad:linear-gradient(90deg,#8CC5F0,#2B7BBB);
+    --surface-1:#0B1124;
+    --surface-2:#0F1B36;
+    --surface-3:#15284A;
+    --border:rgba(43,123,187,0.24);
+    --border-strong:rgba(43,123,187,0.46);
+    --text:#F0F6F7;
+    --text-soft:#CBD8DE;
+    --muted:#8DA0AE;
+    --danger:#ef4444;
+    --shadow:0 24px 60px rgba(2,8,14,0.75);
   }
 
+  *{ box-sizing:border-box; }
+
   body{
-    background: radial-gradient(circle at top, #020617 0%, #020617 40%, #020617 100%);
-    font-family: Roboto, Arial, sans-serif;
-    color:#e5e7eb;
+    background:radial-gradient(circle at top, #0A161A 0%, #0A161A 40%, #0B1124 100%);
+    font-family:Roboto, Arial, sans-serif;
+    color:var(--text);
+    margin:0;
   }
 
   .page-wrap{
-    max-width:1100px;
-    margin:28px auto;
+    max-width:1280px;
+    margin:0 auto;
+    padding:26px 20px 64px;
   }
 
-  .card.booking{
-    border-radius:14px;
-    box-shadow:0 10px 32px rgba(15,23,42,0.9);
-    background:#020617;
-    border:1px solid rgba(148,163,184,0.25);
-  }
-
-  .card-section{
-    padding:16px;
-    margin-bottom:12px;
-    background:#020617;
-    border-radius:10px;
-    border:1px solid rgba(148,163,184,0.25);
-  }
-
+  /* ---------------- HERO ---------------- */
   .header-hero{
-    background:linear-gradient(120deg,var(--primary-blue),var(--accent-blue));
-    color:white;
-    padding:18px;
-    border-radius:10px;
-    box-shadow:0 12px 32px rgba(15,23,42,0.85);
+    position:relative;
+    overflow:hidden;
+    background:
+      radial-gradient(120% 140% at 0% 0%, rgba(43,123,187,0.18), transparent 55%),
+      linear-gradient(120deg,var(--primary-blue),var(--accent-blue));
+    border:1px solid var(--border-strong);
+    border-radius:24px;
+    padding:28px 32px;
+    color:#F0F6F7;
+    box-shadow:var(--shadow);
   }
-
-  .brand-title{
+  .header-hero::after{
+    content:"";
+    position:absolute;
+    right:-70px;
+    top:-70px;
+    width:240px;
+    height:240px;
+    border-radius:50%;
+    background:radial-gradient(circle,rgba(43,123,187,0.25),transparent 70%);
+    pointer-events:none;
+  }
+  .hero-eyebrow{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:6px 14px;
+    border-radius:999px;
+    background:rgba(43,123,187,0.14);
+    border:1px solid rgba(43,123,187,0.3);
+    color:#BFE0F5;
+    font-size:0.72rem;
     font-weight:700;
-    letter-spacing:0.4px
+    letter-spacing:0.14em;
+    text-transform:uppercase;
+    margin-bottom:16px;
+  }
+  .hero-eyebrow .material-icons{ font-size:16px; }
+  .brand-title{
+    font-size:clamp(1.6rem,3vw,2.3rem);
+    font-weight:800;
+    letter-spacing:-0.02em;
+    line-height:1.15;
+    margin-bottom:8px;
+  }
+  .brand-title em{
+    font-style:normal;
+    background:var(--brand-grad);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .small-note{
+    color:var(--muted);
+    font-size:0.9rem;
+    line-height:1.6;
   }
 
+  /* ---------------- BOOKING CARD ---------------- */
+  .card.booking{
+    margin-top:22px;
+    border-radius:24px;
+    background:linear-gradient(180deg, rgba(11,17,36,0.98), rgba(10,22,26,0.98));
+    border:1px solid var(--border);
+    box-shadow:var(--shadow);
+  }
+  .card.booking .card-content{
+    padding:28px 30px;
+  }
+  .booking-head{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:16px;
+    flex-wrap:wrap;
+    margin-bottom:22px;
+    padding-bottom:18px;
+    border-bottom:1px solid var(--border);
+  }
+  .section-kicker{
+    font-size:0.7rem;
+    font-weight:700;
+    letter-spacing:0.18em;
+    text-transform:uppercase;
+    color:var(--brand-2);
+    margin-bottom:6px;
+  }
+  .booking-head h2{
+    font-size:1.5rem;
+    font-weight:800;
+    margin:0 0 4px;
+    color:#F0F6F7;
+  }
+  .booking-head p{
+    margin:0;
+    color:var(--muted);
+    font-size:0.9rem;
+  }
+  .booking-pill{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:8px 14px;
+    border-radius:999px;
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    color:var(--muted);
+    font-size:0.78rem;
+    font-weight:600;
+    white-space:nowrap;
+  }
+  .booking-pill .material-icons{ font-size:16px; color:var(--brand-2); }
+
+  /* ---------------- LAYOUT ---------------- */
   .two-col{
     display:grid;
-    grid-template-columns: 1fr 420px;
-    gap:16px
+    grid-template-columns:minmax(0,1fr) 400px;
+    gap:20px;
+    align-items:start;
   }
+  .two-col__preview{ position:sticky; top:20px; }
+
+  .card-section{
+    background:linear-gradient(180deg, rgba(11,17,36,0.9), rgba(10,22,26,0.9));
+    border:1px solid var(--border);
+    border-radius:16px;
+    padding:18px;
+    margin-bottom:16px;
+    color:var(--text);
+  }
+  .section-title{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-weight:700;
+    font-size:1.05rem;
+    color:#F0F6F7;
+    margin-bottom:14px;
+  }
+  .section-title::before{
+    content:"";
+    width:4px;
+    height:18px;
+    border-radius:4px;
+    background:linear-gradient(180deg,#8CC5F0,#2B7BBB);
+  }
+  .subsection-title{
+    font-weight:700;
+    color:#F0F6F7;
+    margin-bottom:10px;
+  }
+
+  /* ---------------- FORM CONTROLS ---------------- */
+  .input-field{
+    margin-top:6px;
+    margin-bottom:18px;
+  }
+  .input-field > label{
+    color:var(--muted);
+    font-size:0.95rem;
+  }
+  .input-field > label.active{
+    color:var(--brand-2);
+  }
+  input[type="text"],
+  input[type="number"],
+  input[type="date"],
+  input[type="password"],
+  input[type="email"],
+  textarea{
+    color:#F0F6F7 !important;
+    border-bottom:1px solid var(--border-strong) !important;
+    box-shadow:none !important;
+  }
+  input[type="date"]{ color-scheme:dark; }
+  input[type="text"]:focus,
+  input[type="number"]:focus,
+  input[type="date"]:focus,
+  textarea:focus{
+    border-bottom:2px solid var(--brand-2) !important;
+    box-shadow:0 1px 0 0 var(--brand-2) !important;
+  }
+  .helper-text{ color:var(--muted) !important; }
+
+  .select-wrapper input.select-dropdown{
+    color:#F0F6F7 !important;
+    border-bottom:1px solid var(--border-strong) !important;
+  }
+  .select-wrapper .caret{ fill:var(--muted); }
+  .dropdown-content{
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:12px;
+  }
+  .dropdown-content li > a,
+  .dropdown-content li > span{ color:var(--text); }
+  .dropdown-content li:hover,
+  .dropdown-content li.active{ background:var(--surface-3); }
+
+  /* radios / checkboxes */
+  [type="radio"] + span:not(.lever),
+  [type="checkbox"] + span:not(.lever){
+    color:var(--text-soft) !important;
+  }
+  [type="radio"]:checked + span:not(.lever)::before{ border-color:var(--brand-2); }
+  [type="radio"]:checked + span:not(.lever)::after{ background-color:var(--brand-2); }
+  [type="checkbox"].filled-in:checked + span:not(.lever)::before{
+    border-color:var(--brand-2);
+    background:var(--brand-2);
+  }
+  .radio-group{
+    display:flex;
+    flex-wrap:wrap;
+    gap:14px 22px;
+    margin-top:6px;
+  }
+  .radio-group label{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    margin:0;
+    cursor:pointer;
+  }
+  .radio-group input[type="radio"]{ margin:0; }
+
+  /* ---------------- BUTTONS ---------------- */
+  .btn-primary{
+    background:linear-gradient(135deg,#FF8C00,#FFB800) !important;
+    color:#0A161A !important;
+    border-radius:12px;
+    font-weight:600;
+    box-shadow:0 10px 24px rgba(255,140,0,0.32);
+    text-transform:none;
+  }
+  .btn-primary:hover{ filter:brightness(1.08); }
+  .btn-flat{
+    color:var(--text-soft) !important;
+    border-radius:10px;
+    text-transform:none;
+  }
+  .btn-flat:hover{ background:rgba(43,123,187,0.08) !important; }
+  .btn-ghost{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:10px 18px;
+    border-radius:12px;
+    border:1px solid var(--border-strong);
+    background:var(--surface-2);
+    color:var(--text-soft);
+    font-weight:600;
+    text-decoration:none;
+    transition:background .16s ease, border-color .16s ease, color .16s ease;
+  }
+  .btn-ghost:hover{
+    background:var(--surface-3);
+    border-color:rgba(79,163,224,0.55);
+    color:#F0F6F7;
+  }
+  .btn-ghost .material-icons{ font-size:18px; }
+
+  .action-bar{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+    margin-top:16px;
+    padding-top:18px;
+    border-top:1px solid var(--border);
+  }
+  .action-bar .spacer{ margin-left:auto; }
+  .btn-danger{
+    background:rgba(239,68,68,0.12) !important;
+    color:#fca5a5 !important;
+    border:1px solid rgba(239,68,68,0.35);
+    border-radius:12px;
+    box-shadow:none !important;
+  }
+  .btn-danger:hover{ background:rgba(239,68,68,0.22) !important; }
+
+  /* ---------------- BOARDING PASS ---------------- */
+  .boarding-pass{
+    background:
+      radial-gradient(120% 120% at 100% 0%, rgba(43,123,187,0.12), transparent 55%),
+      linear-gradient(160deg,#0B1124,#0F1B36);
+    border:1px dashed rgba(43,123,187,0.42);
+    padding:20px;
+    border-radius:18px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,0.03), 0 18px 40px rgba(2,8,14,0.6);
+  }
+  .bp-row{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+  }
+  .bp-airport{
+    font-weight:800;
+    font-size:1.6rem;
+    letter-spacing:0.04em;
+    color:#F0F6F7;
+  }
+  .bp-meta{
+    color:var(--muted);
+    font-weight:600;
+    font-size:0.78rem;
+    text-transform:uppercase;
+    letter-spacing:0.08em;
+  }
+  .muted{
+    color:var(--muted);
+    font-size:0.82rem;
+  }
+
+  /* ---------------- ITEMS ---------------- */
+  .item-row{
+    position:relative;
+    border:1px solid var(--border);
+    border-radius:18px;
+    padding:16px;
+    margin-bottom:16px;
+    background:linear-gradient(180deg, rgba(11,17,36,0.92), rgba(10,22,26,0.92));
+  }
+  .item-row .card-section{
+    background:rgba(10,22,26,0.7) !important;
+    color:var(--text) !important;
+    border-radius:14px;
+    margin-bottom:0;
+  }
+  .item-actions{
+    display:flex;
+    gap:6px;
+    align-items:center;
+  }
+  .item-actions .btn-flat,
+  .item-actions a{ padding:0 8px; }
+  .item-actions .material-icons{ font-size:20px; }
 
   .flight-row{
     display:flex;
     gap:12px;
-    align-items:center
+    align-items:flex-start;
+    flex-wrap:wrap;
   }
-
   .flight-field{
-    flex:1
+    flex:1;
+    min-width:160px;
   }
 
-  .iatasmall{
-    display:inline-block;
-    font-weight:700;
-    font-size:14px;
-    padding:6px 8px;
-    border-radius:6px;
-    background:rgba(15,23,42,0.95);
-    color:#e5e7eb;
-  }
-
-  .boarding-pass{
-    background:linear-gradient(160deg,#020617,#020617 55%,#020617 100%);
-    border:1px solid rgba(148,163,184,0.35);
-    padding:14px;
-    border-radius:10px;
-    box-shadow:0 10px 28px rgba(15,23,42,0.9);
-  }
-
-  .bp-row{
-    display:flex;
-    justify-content:space-between;
-    align-items:center
-  }
-
-  .bp-airport{
-    font-weight:800;
-    font-size:22px;
-    color:#f9fafb;
-  }
-
-  .bp-meta{
-    color:#9ca3af;
-    font-weight:600
-  }
-
-  .btn-primary{
-    background:var(--primary-blue) !important;
-    color:white !important;
-  }
-  .btn-primary:hover{
-    background:#111827 !important;
-  }
-
-  .btn-flat{
-    color:#e5e7eb !important;
-  }
-
-  .small-note{
-    color:#9ca3af;
-    font-size:13px
-  }
-
-  @media(max-width:960px){
-    .two-col{grid-template-columns:1fr}
-    .flight-row{flex-direction:column}
-  }
-
-  .muted{
-    color:#9ca3af;
-    font-size:13px;
-  }
-
-  .section-title{
-    font-weight:700;
-    margin-bottom:10px;
-    color:#e5e7eb;
-  }
-
-  .item-row{
-    border:1px solid rgba(148,163,184,0.35);
-    padding:10px;
-    border-radius:8px;
-    margin-bottom:8px;
-    background:#020617;
-  }
-
-  .item-actions{
-    display:flex;
-    gap:6px;
-    align-items:center
-  }
-
-  /* ===== AUTOCOMPLETE ===== */
-  .iata-autocomplete{
-    position:relative;
-  }
+  /* ---------------- AUTOCOMPLETE ---------------- */
+  .iata-autocomplete{ position:relative; }
   .iata-suggestions{
     position:absolute;
     z-index:9999;
     left:0;
     right:0;
-    max-height:220px;
+    max-height:240px;
     overflow:auto;
-    border:1px solid rgba(148,163,184,0.5);
-    background:#020617;
-    border-radius:6px;
-    box-shadow:0 12px 28px rgba(15,23,42,0.9);
+    border:1px solid var(--border-strong);
+    background:var(--surface-2);
+    border-radius:12px;
+    box-shadow:0 18px 40px rgba(2,8,14,0.85);
     margin-top:6px;
   }
   .iata-suggestion{
-    padding:8px 10px;
+    padding:10px 12px;
     cursor:pointer;
     font-weight:600;
-    color:#e5e7eb;
+    color:var(--text);
+    font-size:0.9rem;
   }
   .iata-suggestion small{
     display:block;
     font-weight:400;
-    color:#9ca3af;
+    color:var(--muted);
+    margin-top:2px;
   }
-  .iata-suggestion:hover{
-    background:#111827;
+  .iata-suggestion:hover,
+  .iata-suggestion.active{
+    background:var(--surface-3);
   }
 
-  /* ===== SEAT PICKER STYLES (blackish blue theme) ===== */
+  /* ---------------- SEAT PICKER ---------------- */
   .seat-map{
     display:flex;
     flex-direction:column;
@@ -374,51 +618,46 @@ if (!$conn->connect_error) {
     padding:16px;
     max-width:960px;
     margin:0 auto;
-    background:#020617;
+    background:var(--soft-blue);
     border-radius:14px;
-    border:1px solid rgba(148,163,184,0.4);
+    border:1px solid var(--border-strong);
   }
-
   .seat-row{
     display:flex;
     align-items:center;
     gap:8px;
     justify-content:center;
   }
-
   .row-label{
     width:44px;
     min-width:44px;
     text-align:center;
     font-weight:600;
-    color:#9ca3af;
+    color:var(--muted);
   }
-
   .seat{
     width:44px;
     height:44px;
-    border-radius:8px;
+    border-radius:10px;
     display:inline-flex;
     align-items:center;
     justify-content:center;
     cursor:pointer;
     user-select:none;
-    border:1px solid rgba(148,163,184,0.7);
+    border:1px solid rgba(43,123,187,0.6);
     transition:transform .08s ease, box-shadow .12s ease, background .12s ease, border-color .12s ease;
-    background:#020617;
+    background:var(--soft-blue);
     font-weight:600;
-    color:#e5e7eb;
+    color:var(--text);
   }
   .seat:hover{
     transform:translateY(-3px);
-    box-shadow:0 8px 18px rgba(15,23,42,0.9);
+    box-shadow:0 10px 22px rgba(2,8,14,0.9);
   }
-
   .seat.selected{
     border-color:#e5e7eb;
-    color:#f9fafb;
+    color:#F0F6F7;
   }
-
   .seat.disabled{
     background:#111827;
     color:#6b7280;
@@ -427,49 +666,46 @@ if (!$conn->connect_error) {
     box-shadow:none;
     border-color:#374151;
   }
-
   .aisle{
     width:28px;
     min-width:28px;
   }
-
   .legend{
     display:flex;
-    gap:12px;
+    gap:14px;
     align-items:center;
-    margin:8px 16px 18px;
+    margin:10px 16px 18px;
     flex-wrap:wrap;
     justify-content:center;
-    color:#e5e7eb;
+    color:var(--text-soft);
+    font-size:0.84rem;
   }
   .legend .box{
     width:18px;
     height:18px;
-    border-radius:4px;
-    border:1px solid rgba(148,163,184,0.7);
+    border-radius:5px;
+    border:1px solid rgba(43,123,187,0.6);
     display:inline-block;
     vertical-align:middle;
     margin-right:6px;
-    background:#020617;
+    background:var(--soft-blue);
   }
   .legend .box.selected{
-    background:var(--primary-blue);
+    background:var(--brand-2);
     border-color:#e5e7eb;
   }
   .legend .box.disabled{
     background:#111827;
     border:none;
   }
-
   .selection-summary{
     margin-top:12px;
     max-width:960px;
     margin-left:auto;
     margin-right:auto;
     padding:0 16px 16px;
-    color:#e5e7eb;
+    color:var(--text);
   }
-
   .cabin-header{
     margin-top:10px;
     margin-bottom:4px;
@@ -489,140 +725,192 @@ if (!$conn->connect_error) {
   .cabin-header .line{
     flex:1;
     height:1px;
-    background:rgba(148,163,184,0.5);
+    background:rgba(43,123,187,0.4);
   }
 
-  /* Cabin base colors – dark with colored border */
-  .seat.first{
-    background:#020617;
-    border-color:#1d4ed8;
-  }
-  .seat.business{
-    background:#020617;
-    border-color:#0ea5e9;
-  }
-  .seat.premium{
-    background:#020617;
-    border-color:#6366f1;
-  }
-  .seat.economy{
-    background:#020617;
-    border-color:#22c55e;
-  }
+  .seat.first{ background:var(--soft-blue); border-color:#4FA3E0; }
+  .seat.business{ background:var(--soft-blue); border-color:#FF8C00; }
+  .seat.premium{ background:var(--soft-blue); border-color:#a78bfa; }
+  .seat.economy{ background:var(--soft-blue); border-color:#34d399; }
 
-  /* Selected seats per cabin – solid color */
-  .seat.first.selected{
-    background:#1d4ed8;
-  }
-  .seat.business.selected{
-    background:#0ea5e9;
-  }
-  .seat.premium.selected{
-    background:#6366f1;
-  }
-  .seat.economy.selected{
-    background:#22c55e;
-  }
+  .seat.first.selected{ background:#4FA3E0; color:#04121f; }
+  .seat.business.selected{ background:#FF8C00; color:#1a0d02; }
+  .seat.premium.selected{ background:#a78bfa; color:#120a24; }
+  .seat.economy.selected{ background:#34d399; color:#04140d; }
 
-  .cabin-header.first h6{
-    color:#1d4ed8;
-  }
-  .cabin-header.business h6{
-    color:#0ea5e9;
-  }
-  .cabin-header.premium h6{
-    color:#6366f1;
-  }
-  .cabin-header.economy h6{
-    color:#22c55e;
-  }
+  .cabin-header.first h6{ color:#4FA3E0; }
+  .cabin-header.business h6{ color:#FF8C00; }
+  .cabin-header.premium h6{ color:#a78bfa; }
+  .cabin-header.economy h6{ color:#34d399; }
 
-  @media(max-width:680px){
-    .seat{
-      width:36px;
-      height:36px;
-      border-radius:6px;
-    }
-    .row-label{
-      width:36px;
-      min-width:36px;
-      font-size:0.9rem;
-    }
+  /* ---------------- MODAL ---------------- */
+  .modal{
+    border-radius:22px;
+    overflow:hidden;
   }
-
   .modal.modal-fixed-footer{
     max-height:90%;
-    background:#020617;
+    background:var(--surface-1);
+    border:1px solid var(--border-strong);
   }
   .modal .modal-content{
-    background:#020617;
+    background:var(--surface-1);
+    color:var(--text);
   }
   .modal .modal-footer{
-    background:#020617;
-    border-top:1px solid rgba(148,163,184,0.4);
+    background:var(--surface-1);
+    border-top:1px solid var(--border);
   }
 
-  /* seat picker input error */
   .seat-picker-btn{
     position:absolute;
     right:0;
     top:32px;
   }
   .input-error{
-    border-bottom:2px solid #ef4444 !important;
-    box-shadow:0 1px 0 0 #ef4444 !important;
+    border-bottom:2px solid var(--danger) !important;
+    box-shadow:0 1px 0 0 var(--danger) !important;
   }
+
+  /* ---------------- ASSISTANCE ---------------- */
   .assist-section{
-  color:  white !important;
-  border:1px solid rgba(148,163,184,0.35);
-  border-radius:8px;
-  padding:10px;
-}
-.assist-row{
-  display:flex;
-  gap:8px;
-  align-items:flex-end;
-  margin-bottom:6px;
-}
-.assist-row .input-field{
-  margin:0;
-}
-.card-section{
-  color: white !important;
-  background-color: transparent !important;
-}
-.card-section .input-field input{
-  color: white !important; 
+    color:var(--text) !important;
+    border:1px dashed var(--border-strong);
+    border-radius:14px;
+    padding:12px 14px;
+    margin-top:12px;
+  }
+  .assist-row{
+    display:flex;
+    gap:8px;
+    align-items:flex-end;
+    margin-bottom:6px;
+  }
+  .assist-row .input-field{ margin:0; }
+
+  /* ---------------- RESPONSIVE ---------------- */
+  @media (max-width:1080px){
+    .two-col{ grid-template-columns:1fr; }
+    .two-col__preview{ position:static; }
+  }
+  @media (max-width:680px){
+    .page-wrap{ padding:18px 14px 48px; }
+    .header-hero{ padding:22px 20px; }
+    .card.booking .card-content{ padding:20px 16px; }
+    .flight-row{ flex-direction:column; }
+    .flight-field{ width:100%; }
+    .seat{ width:36px; height:36px; border-radius:8px; }
+    .row-label{ width:36px; min-width:36px; font-size:0.9rem; }
   }
 </style>
+
 </head>
 <body>
 <div class="page-wrap">
 
   <div class="header-hero">
-    <div style="display:flex; justify-content:space-between; align-items:center">
-      <div>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:18px; flex-wrap:wrap; position:relative; z-index:1;">
+      <div style="max-width:720px;">
+        <span class="hero-eyebrow"><i class="material-icons">flight</i> IATA Quiz Builder</span>
         <div class="brand-title">
-          <?php echo $editing ? 'Edit Quiz — Flight Booking UI' : 'Quiz Maker — Flight Booking UI'; ?>
+          <?php echo $editing ? 'Edit Quiz <em>— Flight Booking UI</em>' : 'Quiz Maker <em>— Flight Booking UI</em>'; ?>
         </div>
         <div class="small-note">
-          Duration & Booking Ref in General Info. Add or edit multiple quiz items (IATA + class + deadline).
+          Duration &amp; Booking Ref in General Info. Add or edit multiple quiz items (IATA + class + deadline).
         </div>
       </div>
-      <div>
-        <a href="Admin.php" class="btn-flat white-text">Back to Dashboard</a>
-      </div>
+      <a href="Admin.php" class="btn-ghost">
+        <i class="material-icons">arrow_back</i> Back to Dashboard
+      </a>
     </div>
   </div>
 
-  <div style="margin-top:18px" class="card booking">
+  <div class="card booking">
     <div class="card-content">
-      <h5 style="margin-top:0">
-        <?php echo $editing ? 'Edit Quiz' : 'Create New Quiz'; ?>
-      </h5>
-      <div class="col">
-        <!-- RIGHT: Boarding pass preview -->
+      <div class="booking-head">
         <div>
+          <div class="section-kicker"><?php echo $editing ? 'Editing quiz' : 'New quiz'; ?></div>
+          <h2><?php echo $editing ? 'Edit Quiz' : 'Create New Quiz'; ?></h2>
+          <p>Configure the quiz, add flight-style items, and preview the boarding pass as you build it.</p>
+        </div>
+        <span class="booking-pill"><i class="material-icons">bolt</i> Instant boarding pass preview</span>
+      </div>
+
+      <div class="two-col">
+        <!-- LEFT: Main form -->
+        <div>
+          <!-- GENERAL INFO -->
+          <div class="card-section">
+            <div class="section-title">General Info</div>
+            <div class="input-field">
+              <input id="quizTitle" type="text" required autocomplete="off">
+              <label for="quizTitle">Quiz / Exam Title</label>
+              <span class="helper-text">e.g. Midterm Exam — Physics</span>
+            </div>
+
+            <div class="input-field" style="margin-bottom:0;">
+              <select id="sectionField">
+                <?php echo $sectionOptionsHtml; ?>
+              </select>
+              <label for="sectionField">Section / Course</label>
+              <span class="helper-text">Select a course or section — e.g. PHY101 or Section A</span>
+            </div>
+          </div>
+
+          <!-- QUESTION DIRECTION: IATA <-> AIRPORT -->
+          <div class="card-section">
+            <div class="section-title">Question Type</div>
+            <div class="radio-group">
+              <label>
+                <input name="quizInputType" type="radio" value="code-airport" checked />
+                <span>IATA CODE -> AIRPORT NAME</span>
+              </label>
+              <label>
+                <input name="quizInputType" type="radio" value="airport-code" />
+                <span>AIRPORT NAME -> IATA CODE</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- ITEMS -->
+          <div class="card-section">
+            <div class="section-title">Quiz Details (Flight-style items)</div>
+            <div id="itemsContainer">
+              <!-- initial item will be injected by JS -->
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; margin-top:12px">
+              <div style="margin-left:auto" class="small-note">Each item represents one "booking" the student will respond to.</div>
+            </div>
+          </div>
+
+          <!-- Save / Preview row -->
+          <div class="action-bar">
+            <a id="previewBtn" class="btn btn-primary"><i class="material-icons left">visibility</i>Preview Boarding Pass</a>
+            <a id="saveQuizBtn" class="btn btn-primary">
+              <i class="material-icons left">save</i><?php echo $editing ? 'Update Quiz' : 'Save Quiz'; ?>
+            </a>
+            <a id="saveAndOpenBtn" class="btn-ghost">
+              <i class="material-icons">open_in_new</i> <?php echo $editing ? 'Update & Open' : 'Save & Open'; ?>
+            </a>
+            <?php if ($editing): ?>
+              <a id="deleteQuizBtn" class="btn btn-danger">
+                <i class="material-icons left">delete</i>Delete Quiz
+              </a>
+            <?php endif; ?>
+            <div class="spacer small-note">
+              Admin: make sure to <?php echo $editing ? 'update' : 'save'; ?> to persist to DB
+            </div>
+          </div>
+
+          <!-- Student prompt preview -->
+          <div class="card-section" id="previewDescriptionWrap" style="display:none; margin-top:16px;">
+            <div class="section-title">Student prompt (preview)</div>
+            <div id="bpDescription" style="font-weight:700;"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT: Boarding pass preview -->
+        <div class="two-col__preview">
           <div class="card-section">
             <div class="section-title">Boarding Pass Preview</div>
             <div class="boarding-pass" id="boardingPass">
@@ -643,106 +931,25 @@ if (!$conn->connect_error) {
                 </div>
               </div>
 
-              <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center">
+              <div style="margin-top:16px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
                 <div>
                   <div class="small-note">Departure(s)</div>
                   <div id="bpDeadline" style="font-weight:700"></div>
                 </div>
-                <div>
+                <div style="text-align:right">
                   <div class="small-note">Items • Duration • Class</div>
                   <div id="bpMeta" style="font-weight:700"></div>
                 </div>
               </div>
 
-              <div style="margin-top:12px;">
+              <div style="margin-top:14px; padding-top:12px; border-top:1px dashed rgba(43,123,187,0.28);">
                 <div class="muted">Student prompt (description):</div>
                 <div id="bpDescriptionRight" style="font-weight:700; margin-top:6px;"></div>
               </div>
             </div>
           </div>
         </div>
-      </div> <!-- col -->
-
-      <div class="col" style="margin-top:12px;">
-        <!-- LEFT: Main form -->
-        <div>
-          <!-- GENERAL INFO -->
-          <div class="card-section">
-            <div class="section-title">General Info</div>
-            <div class="input-field">
-              <input id="quizTitle" type="text" required autocomplete="off">
-              <label for="quizTitle">Quiz / Exam Title</label>
-              <span class="helper-text">e.g. Midterm Exam — Physics</span>
-            </div>
-
-<div class="input-field">
-  <select id="sectionField">
-    <?php echo $sectionOptionsHtml; ?>
-  </select>
-  <label for="sectionField">Section / Course</label>
-  <span class="helper-text">Select a course or section — e.g. PHY101 or Section A</span>
-</div>
-
-          </div>
-                <!-- QUESTION DIRECTION: IATA <-> AIRPORT -->
-          <div style="margin-bottom:8px">
-            <span class="muted">Question type</span><br>
-            <label style="margin-right:12px;">
-              <input name="quizInputType" type="radio" value="code-airport" checked />
-              <span>IATA CODE -> AIRPORT NAME</span>
-            </label>
-            <label>
-              <input name="quizInputType" type="radio" value="airport-code" />
-              <span>AIRPORT NAME -> IATA CODE</span>
-            </label>
-          </div>
-          <!-- ITEMS -->
-          <div class="card-section">
-            <div style="display:flex; justify-content:space-between; align-items:center">
-              <div class="section-title">Quiz Details (Flight-style items)</div>
-              <!-- <div>
-                <a id="addItemBtn" class="btn btn-primary">Add Item</a>
-              </div> -->
-            </div>
-
-            <div id="itemsContainer">
-              <!-- initial item will be injected by JS -->
-            </div>
-
-            <div style="display:flex; gap:10px; align-items:center; margin-top:12px">
-              <div style="margin-left:auto" class="small-note">Each item represents one "booking" the student will respond to.</div>
-            </div>
-          </div>
-
-          <!-- Save / Preview row -->
-          <div style="display:flex; gap:10px; align-items:center; margin-top:12px">
-            <a id="previewBtn" class="btn btn-primary">Preview Boarding Pass</a>
-
-            <a id="saveQuizBtn" class="btn btn-primary lighten-1">
-              <?php echo $editing ? 'Update Quiz' : 'Save Quiz'; ?>
-            </a>
-            <a id="saveAndOpenBtn" class="btn btn-primary">
-              <?php echo $editing ? 'Update & Open' : 'Save & Open'; ?>
-            </a>
-
-            <div style="margin-left:auto" class="small-note">
-              Admin: make sure to <?php echo $editing ? 'update' : 'save'; ?> to persist to DB
-            </div>
-
-            <?php if ($editing): ?>
-              <a id="deleteQuizBtn" class="btn red darken-2">
-                <i class="material-icons left">delete</i>Delete Quiz
-              </a>
-            <?php endif; ?>
-          </div>
-
-          <!-- Student prompt preview -->
-          <div style="margin-top:12px" class="card-section" id="previewDescriptionWrap" style="display:none;">
-            <div class="section-title">Student prompt (preview)</div>
-            <div id="bpDescription" style="font-weight:700;"></div>
-          </div>
-        </div>    
-      </div> <!-- col -->
+      </div><!-- two-col -->
     </div> <!-- card-content -->
   </div> <!-- card booking -->
 </div> <!-- page-wrap -->
@@ -765,10 +972,10 @@ if (!$conn->connect_error) {
       <span><span class="box disabled"></span> Taken / Unavailable</span>
     </div>
     <div class="legend">
-      <span><span class="box" style="background:#1e88e5"></span> First Class</span>
-      <span><span class="box" style="background:#fb8c00"></span> Business Class</span>
-      <span><span class="box" style="background:#7e57c2"></span> Premium Economy</span>
-      <span><span class="box" style="background:#43a047"></span> Economy</span>
+      <span><span class="box" style="background:#4FA3E0"></span> First Class</span>
+      <span><span class="box" style="background:#FF8C00"></span> Business Class</span>
+      <span><span class="box" style="background:#a78bfa"></span> Premium Economy</span>
+      <span><span class="box" style="background:#34d399"></span> Economy</span>
     </div>
 
     <!-- Selected summary -->
@@ -1201,8 +1408,8 @@ function createItemBlock(prefill = null){
       </div>
     </div>
 
-    <div class="card-section" style="margin-top:10px; padding:10px; background:#fcfeff;">
-      <div style="font-weight:700; margin-bottom:8px">Booking Details (Item ${idx+1})</div>
+    <div class="card-section" style="margin-top:10px; padding:14px;">
+      <div class="subsection-title">Booking Details (Item ${idx+1})</div>
 
       <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
         <div class="input-field"><input type="number" min="0" value="1" class="adultCountInner" data-idx="${idx}" /><label>Adults</label></div>
@@ -1210,11 +1417,13 @@ function createItemBlock(prefill = null){
         <div class="input-field"><input type="number" min="0" value="0" class="infantCountInner" data-idx="${idx}" /><label>Infants</label></div>
       </div>
       
-      <div style="margin-bottom:8px">
-        <label style="display:block; margin-bottom:6px">Flight type</label>
-        <label style="margin-right:8px;"><input name="flightTypeInner${idx}" type="radio" value="ONE-WAY" checked /><span>One-way</span></label>
-        <label style="margin-right:8px;"><input name="flightTypeInner${idx}" type="radio" value="ROUND-TRIP" /><span>Round-trip</span></label>
-        <label><input name="flightTypeInner${idx}" type="radio" value="MULTI-CITY" /><span>Multi-city</span></label>
+      <div style="margin-bottom:12px">
+        <div class="muted" style="margin-bottom:4px;">Flight type</div>
+        <div class="radio-group">
+          <label><input name="flightTypeInner${idx}" type="radio" value="ONE-WAY" checked /><span>One-way</span></label>
+          <label><input name="flightTypeInner${idx}" type="radio" value="ROUND-TRIP" /><span>Round-trip</span></label>
+          <label><input name="flightTypeInner${idx}" type="radio" value="MULTI-CITY" /><span>Multi-city</span></label>
+        </div>
       </div>
 
       <!-- SINGLE ORIGIN/DESTINATION (used for ONE-WAY / ROUND-TRIP) -->

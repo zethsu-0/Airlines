@@ -8,6 +8,10 @@ if (empty($_SESSION['acc_id'])) {
 }
 
 $require_login = true;
+// db_connect.php only defines the lazy $conn proxy now (no eager
+// connection / die at include time); each $conn->query() below connects
+// on first use. Wrap the first query so a down DB degrades to the
+// "IATA load error" comment instead of a fatal.
 include('config/db_connect.php');
 
 $studentId = (int) ($_SESSION['student_id'] ?? $_SESSION['acc_id']);
@@ -172,7 +176,7 @@ if ($idRaw !== '') {
     }
 }
 
-// If still no quiz → 404
+// If still no quiz Ã¢â€ â€™ 404
 if (!$quiz) {
     http_response_code(404);
     echo "Quiz not found or you do not have access to it.";
@@ -318,7 +322,7 @@ if ($stmt) {
         }
 
         // ---------------------------------------------
-        // LEGACY FALLBACK — build legs from old columns
+        // LEGACY FALLBACK Ã¢â‚¬â€ build legs from old columns
         // ---------------------------------------------
         if (count($legs) === 0) {
 
@@ -398,7 +402,7 @@ if ($stmt) {
 // BUILD REFORMATTED STUDENT PROMPT (MULTI-CITY FORMAT)
 // =====================================================
 
-// helper: check if exactly 2 legs and true roundtrip (A→B, B→A)
+// helper: check if exactly 2 legs and true roundtrip (AÃ¢â€ â€™B, BÃ¢â€ â€™A)
 function is_true_roundtrip_for_legs($legs) {
     if (!is_array($legs) || count($legs) !== 2) return false;
     $l0 = $legs[0]; 
@@ -618,8 +622,8 @@ $flight_type  = $_POST['flight_type'] ?? 'ONE-WAY';
 $return_date  = trim($_POST['return_date'] ?? '');
 $errors       = [];
 
-// (rest of your file below is unchanged – JS + HTML, except for the new
-//  “Special assistance” section in the PROMPT markup)
+// (rest of your file below is unchanged Ã¢â‚¬â€œ JS + HTML, except for the new
+//  Ã¢â‚¬Å“Special assistanceÃ¢â‚¬Â section in the PROMPT markup)
 
 // -------------- existing POST handler, JS, HTML etc. --------------
 
@@ -717,110 +721,830 @@ if (
 
 
 ?>
-<!DOCTYPE html>
-  <html lang="en">
-  <?php include('templates/header.php'); ?>
-  <body>
-    <h4 class="center-align ticket-title">🎫 Plane Ticket Booking</h4>
-    <div class="container prompt-card">
-      <div class="card center">
-        <h4>PROMPT</h4>
+<?php include('templates/header.php'); ?>
+
+<style>
+/* ============================================================
+   Ticket booking workspace
+   Uses shared tokens from css/app.css. Page-specific only.
+   ============================================================ */
+.ticket-page {
+  flex: 1 0 auto;
+  padding: 34px 0 70px;
+}
+
+.ticket-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.ticket-page-head h1 {
+  font-size: clamp(1.9rem, 3.4vw, 2.55rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 4px 0 8px;
+}
+.ticket-page-head p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 640px;
+  font-size: 0.94rem;
+}
+.ticket-head-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ticket-head-chips .chip .material-icons {
+  font-size: 15px;
+  color: var(--brand-2);
+}
+
+/* ---------- Prompt / student briefing ---------- */
+.prompt-card {
+  margin: 0 0 22px;
+  position: relative;
+  z-index: 5;
+}
+.prompt-card > .card,
+.prompt-panel {
+  background: linear-gradient(180deg, rgba(11, 17, 36, 0.98), rgba(10, 22, 26, 0.98));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 24px 26px;
+  text-align: left;
+}
+.prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.prompt-head-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.prompt-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: var(--grad-soft);
+  border: 1px solid rgba(43, 123, 187, 0.28);
+  color: var(--brand-2);
+  flex-shrink: 0;
+}
+.prompt-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+.prompt-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.prompt-status .material-icons { font-size: 14px; }
+
+.prompt-layout {
+  display: grid;
+  gap: 16px;
+}
+.prompt-description-text {
+  color: var(--text-soft);
+  font-size: 0.96rem;
+  line-height: 1.75;
+  margin: 0;
+}
+.prompt-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.prompt-meta-row .prompt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.78rem;
+}
+.prompt-meta-row .prompt-chip > .material-icons {
+  font-size: 16px;
+  color: var(--brand-2);
+}
+.prompt-chip-label {
+  color: var(--muted);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.prompt-chip-value {
+  font-weight: 700;
+  color: #fff;
+}
+.prompt-assist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.prompt-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.prompt-section-title {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--brand-2);
+  margin-bottom: 8px;
+}
+.prompt-segment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.prompt-segment-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(11, 17, 36, 0.62);
+  border: 1px solid var(--border);
+}
+.prompt-segment-bullet {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+  background: var(--brand-2);
+  box-shadow: 0 0 0 4px rgba(43, 123, 187, 0.12);
+}
+.prompt-segment-route {
+  font-weight: 700;
+  color: #fff;
+  font-size: 0.86rem;
+  letter-spacing: 0.01em;
+}
+.prompt-segment-date {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-top: 2px;
+}
+.prompt-instruction {
+  border-radius: 14px;
+  border: 1px dashed rgba(43, 123, 187, 0.38);
+  background: rgba(43, 123, 187, 0.07);
+  color: var(--text-soft);
+  font-size: 0.86rem;
+  line-height: 1.65;
+  padding: 12px 14px;
+}
+.student-prompt-empty {
+  color: var(--muted);
+  padding: 10px 2px;
+  font-size: 0.9rem;
+}
+
+/* Compact sticky briefing */
+.prompt-card.is-stuck {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 55;
+  margin: 0;
+  padding: 0 12px;
+}
+.prompt-card.is-stuck > .card,
+.prompt-card.is-stuck .prompt-panel {
+  border-radius: 0 0 18px 18px;
+  padding: 12px 18px;
+  border-top: 0;
+  background: linear-gradient(180deg, rgba(11, 17, 36, 0.98), rgba(10, 22, 26, 0.98));
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.85);
+}
+.prompt-card.is-stuck .prompt-head,
+.prompt-card.is-stuck .prompt-description-text,
+.prompt-card.is-stuck .prompt-meta-row,
+.prompt-card.is-stuck .prompt-instruction,
+.prompt-card.is-stuck .prompt-sections > div:last-child,
+.prompt-card.is-stuck .prompt-sections > div > .prompt-section-title {
+  display: none;
+}
+.prompt-card.is-stuck .prompt-layout { grid-template-columns: 1fr; gap: 10px; }
+.prompt-card.is-stuck .prompt-sections { display: block; }
+.prompt-card.is-stuck .prompt-segment-list {
+  display: flex;
+  gap: 8px;
+  max-height: none;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.prompt-card.is-stuck .prompt-segment-item {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  background: var(--surface-2);
+}
+
+/* ---------- Flight configuration card ---------- */
+.flight-config { margin-bottom: 22px; }
+.flight-card { padding: 24px 26px; }
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.panel-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.16rem;
+  font-weight: 700;
+}
+.panel-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.flight-type-wrap { margin-bottom: 18px; }
+.flight-type-label {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+.route-dates { display: contents; }
+.route-grid .input-field { margin-bottom: 2px; }
+.route-grid .error-text { min-height: 14px; }
+.field-hint {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted-2);
+  margin: 4px 2px 0;
+}
+
+/* Multi-city itinerary builder */
+.multi-city-panel {
+  margin-top: 6px;
+  padding: 16px 16px 12px;
+  border-radius: 16px;
+  background: rgba(11, 17, 36, 0.55);
+  border: 1px solid var(--border);
+}
+.multi-city-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.multi-city-head strong {
+  display: block;
+  font-size: 0.96rem;
+  color: var(--text);
+}
+.multi-city-head .btn-ghost { min-height: 38px; padding: 7px 14px; font-size: 0.8rem; }
+.multi-city-panel .small-note { margin: 2px 2px 0; }
+
+#multiLegsWrap .leg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  background: rgba(15, 29, 56, 0.78);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px 6px;
+  margin-bottom: 10px !important;
+  position: relative;
+}
+#multiLegsWrap .leg-row .input-field { margin-bottom: 4px; }
+#multiLegsWrap .leg-field { flex: 1 1 190px; min-width: 0; }
+#multiLegsWrap .leg-field-date { flex: 0 0 190px; }
+#multiLegsWrap .leg-remove-wrap { flex: 0 0 44px; display: flex; justify-content: flex-end; }
+#multiLegsWrap .leg-row .remove-leg {
+  width: 44px;
+  height: 46px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  background: rgba(248, 113, 113, 0.08);
+  color: #fca5a5 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+#multiLegsWrap .leg-row .remove-leg:hover {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fff !important;
+}
+#multiLegsWrap .leg-row .remove-leg .material-icons { font-size: 19px; }
+
+/* ---------- Passenger cards ---------- */
+.booking-card { padding: 24px 26px; }
+#ticketContainer { display: grid; gap: 14px; }
+.ticket-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(15, 44, 89, 0.42), rgba(11, 17, 36, 0.9));
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand-2);
+  border-radius: 18px;
+  padding: 18px 20px 14px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.ticket-card:hover {
+  border-color: var(--border-strong);
+  border-left-color: var(--brand-2);
+}
+.ticket-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-right: 44px;
+}
+.counter {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brand-2);
+}
+.ticket-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ticket-tag .material-icons { font-size: 14px; }
+.remove-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  background: rgba(248, 113, 113, 0.08);
+  color: #fca5a5;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.remove-btn:hover {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fff;
+}
+.remove-btn .material-icons { font-size: 18px; }
+
+.ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px 16px;
+}
+.ticket-grid .span-2 { grid-column: span 2; }
+.ticket-grid .input-field { margin-bottom: 2px; }
+.ticket-grid.seat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ticket-row-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin: 4px 0 10px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border);
+}
+.ticket-group .field-title { margin-bottom: 8px; }
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 34px;
+  align-items: center;
+}
+.pwd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.impairment-field {
+  max-width: 260px;
+  min-height: 42px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  font-size: 0.84rem;
+}
+
+/* Custom radio / checkbox */
+.custom-radio-inline,
+.custom-checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  cursor: pointer;
+  color: var(--text-soft);
+  user-select: none;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.custom-radio-inline input,
+.custom-checkbox-inline input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  accent-color: var(--brand);
+}
+.checkmark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(43, 123, 187, 0.42);
+  background: rgba(11, 17, 36, 0.6);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.custom-checkbox-inline .checkmark { border-radius: 6px; }
+.custom-radio-inline input:checked + .checkmark,
+.custom-checkbox-inline input:checked + .checkmark {
+  border-color: transparent;
+  background: var(--grad);
+  box-shadow: 0 0 0 4px rgba(43, 123, 187, 0.12);
+}
+.custom-radio-inline input:checked + .checkmark::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+.custom-checkbox-inline input:checked + .checkmark::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+.custom-radio-inline input:focus-visible + .checkmark,
+.custom-checkbox-inline input:focus-visible + .checkmark {
+  outline: 2px solid var(--brand-2);
+  outline-offset: 2px;
+}
+
+/* Seat-class dropdown */
+.input-field .dropdown { position: relative; }
+.input-field .material-icons.prefix ~ .dropdown input { padding-left: 42px; }
+.seat-options.dropdown-content {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  background: #0F1D3A;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  display: none;
+}
+.seat-options.dropdown-content.block { display: block; }
+.seat-options.dropdown-content.hidden { display: none !important; }
+.seat-options li a {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--text-soft) !important;
+  font-size: 0.87rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.seat-options li a:hover { background: var(--surface-3); color: #fff !important; }
+
+/* Bottom actions */
+.passenger-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.add-passenger-btn { min-height: 42px; padding: 9px 16px; font-size: 0.84rem; }
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+/* ---------- Summary modal ---------- */
+#summaryModal { width: min(640px, calc(100vw - 32px)); }
+#summaryModal .modal-content { padding: 26px 28px 18px; }
+#summaryModal h4 { font-size: 1.3rem; margin-bottom: 12px; }
+.summary-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(43, 123, 187, 0.07);
+  border: 1px solid rgba(43, 123, 187, 0.25);
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  margin-bottom: 14px;
+}
+.summary-note .material-icons { font-size: 18px; color: var(--brand-2); margin-top: 2px; }
+.summary-note strong { display: block; color: #fff; margin-bottom: 2px; }
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.summary-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.summary-item span {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.summary-item strong { color: #fff; font-size: 0.9rem; word-break: break-word; }
+.summary-passengers { display: grid; gap: 10px; margin-top: 6px; }
+.summary-passenger {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(11, 17, 36, 0.6);
+  border: 1px solid var(--border);
+}
+.summary-passenger h5 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--brand-2);
+}
+.summary-passenger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  font-size: 0.82rem;
+  color: var(--text-soft);
+}
+.summary-passenger-grid b { color: var(--muted); font-weight: 600; }
+.summary-error {
+  color: #fca5a5;
+  font-size: 0.84rem;
+  margin-top: 12px;
+}
+.summary-divider { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+
+/* ---------- Seat picker modal ---------- */
+#seatPickerModal { width: min(900px, calc(100vw - 32px)); }
+#seatPickerModal .modal-content { padding: 24px 26px 8px; }
+.seat-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.seat-modal-head h4 { margin: 0; font-size: 1.25rem; }
+.seat-legend-note {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: 0 0 14px;
+}
+#seatPickerModal .legend {
+  margin: 10px 0;
+  justify-content: flex-start;
+  padding: 0 4px;
+}
+#seatPickerModal .legend .box.cabin-first { background: rgba(43, 123, 187, 0.7); border-color: transparent; }
+#seatPickerModal .legend .box.cabin-business { background: rgba(251, 146, 60, 0.7); border-color: transparent; }
+#seatPickerModal .legend .box.cabin-premium { background: rgba(139, 92, 246, 0.7); border-color: transparent; }
+#seatPickerModal .legend .box.cabin-economy { background: rgba(52, 211, 153, 0.7); border-color: transparent; }
+#seatPickerModal .selection-summary {
+  padding: 10px 4px 4px;
+  margin-top: 6px;
+}
+#seatPickerModal .seat-map-wrapper { padding-bottom: 2px; }
+#seatPickerModal .modal-footer { padding: 14px 24px; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 980px) {
+  .route-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .route-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; grid-column: 1 / -1; }
+  .ticket-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ticket-row-two { grid-template-columns: 1fr; gap: 12px; }
+  .prompt-sections { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .ticket-page { padding-top: 24px; }
+  .prompt-card > .card,
+  .prompt-panel,
+  .flight-card,
+  .booking-card { padding: 18px 16px; }
+  .prompt-card.is-stuck { padding: 0 8px; }
+  .prompt-card.is-stuck > .card,
+  .prompt-card.is-stuck .prompt-panel { padding: 10px 12px; }
+  .route-grid,
+  .route-dates,
+  .ticket-grid,
+  .ticket-grid.seat-grid,
+  .summary-grid,
+  .summary-passenger-grid { grid-template-columns: 1fr; }
+  .ticket-grid .span-2 { grid-column: auto; }
+  #multiLegsWrap .leg-field,
+  #multiLegsWrap .leg-field-date,
+  #multiLegsWrap .leg-remove-wrap { flex: 1 1 100%; }
+  #multiLegsWrap .leg-remove-wrap { justify-content: flex-end; }
+  .pwd-controls { align-items: flex-start; flex-direction: column; }
+  .impairment-field { max-width: 100%; width: 100%; }
+  .passenger-toolbar { align-items: stretch; flex-direction: column; }
+  .add-passenger-btn { width: 100%; }
+  .form-actions { justify-content: stretch; }
+  .form-actions .btn { width: 100%; }
+  #summaryModal .modal-content,
+  #seatPickerModal .modal-content { padding: 20px 16px 10px; }
+  #seatPickerModal .modal-footer { padding: 12px 16px; }
+}
+</style>
+
+<main class="ticket-page">
+  <div class="container">
+    <div class="ticket-page-head">
+      <div>
+        <span class="section-kicker"><i class="material-icons" style="font-size:15px;vertical-align:-2px;">flight_takeoff</i> Booking workspace</span>
+        <h1>Plane Ticket Booking</h1>
+        <p>Read the student briefing, configure the itinerary, then add passenger details and seats to complete the booking.</p>
+      </div>
+      <div class="ticket-head-chips">
+        <span class="chip"><i class="material-icons">assignment</i> <?php echo htmlspecialchars($quiz['title'] ?? 'Practice Quiz'); ?></span>
+        <?php if (!empty($quiz['code'])): ?>
+          <span class="chip"><i class="material-icons">qr_code_2</i> <?php echo htmlspecialchars($quiz['code']); ?></span>
+        <?php endif; ?>
+        <span class="chip"><i class="material-icons">timer</i> <?php echo (int)($quiz['duration'] ?? 0); ?> min</span>
+      </div>
+    </div>
+
+    <section class="prompt-card" aria-label="Student briefing">
+      <div class="card prompt-panel">
+        <div class="prompt-head">
+          <div class="prompt-head-title">
+            <span class="prompt-icon"><i class="material-icons">assignment</i></span>
+            <div>
+              <span class="section-kicker" style="margin-bottom:2px;">Student briefing</span>
+              <h2>Your Task</h2>
+            </div>
+          </div>
+          <span class="prompt-status"><i class="material-icons">bolt</i> Live prompt</span>
+        </div>
+
         <?php if ($descObj): ?>
           <?php
             $pax = $descObj['passengers'] ?? ['adults' => 0, 'children' => 0, 'infants' => 0];
             $totalPax = ($pax['adults'] ?? 0) + ($pax['children'] ?? 0) + ($pax['infants'] ?? 0);
           ?>
+          <div class="prompt-layout">
+            <p class="prompt-description-text"><?php echo nl2br(htmlspecialchars($descObj['description'])); ?></p>
 
-            <div class="prompt-layout ">
-              <!-- Narrative description -->
-              <div class="prompt-description-text">
-                <?php echo nl2br(htmlspecialchars($descObj['description'])); ?>
-              </div>
-
-
-              <!-- Chips: flight type, passengers, class of service, deadline -->
-              <div class="container center" style="padding: 0;">
-                <div class="prompt-meta-row center">
+            <div class="prompt-meta-row">
+              <span class="prompt-chip">
+                <i class="material-icons">swap_horiz</i>
+                <span class="prompt-chip-label">Flight type</span>
+                <span class="prompt-chip-value"><?php echo htmlspecialchars($descObj['flight_type'] ?? ''); ?></span>
+              </span>
+              <span class="prompt-chip">
+                <i class="material-icons">groups</i>
+                <span class="prompt-chip-label">Passengers</span>
+                <span class="prompt-chip-value">
+                  <?php echo (int)$totalPax; ?> pax
+                  (<?php echo (int)$pax['adults']; ?>A, <?php echo (int)$pax['children']; ?>C, <?php echo (int)$pax['infants']; ?>I)
+                </span>
+              </span>
+              <span class="prompt-chip">
+                <i class="material-icons">airline_seat_recline_extra</i>
+                <span class="prompt-chip-label">Class</span>
+                <span class="prompt-chip-value"><?php echo htmlspecialchars($descObj['class_of_service'] ?? ''); ?></span>
+              </span>
+              <?php if (!empty($descObj['assistances']) && is_array($descObj['assistances'])): ?>
+                <?php foreach ($descObj['assistances'] as $a): ?>
                   <span class="prompt-chip">
-                    <span class="prompt-chip-label">Flight type</span>
-                    <span class="prompt-chip-value">
-                      <?php echo htmlspecialchars($descObj['flight_type'] ?? ''); ?>
-                    </span>
+                    <i class="material-icons">accessible</i>
+                    <span class="prompt-chip-label">Assistance</span>
+                    <span class="prompt-chip-value">P<?php echo (int)$a['passenger']; ?> &middot; <?php echo htmlspecialchars($a['type']); ?></span>
                   </span>
-
-                  <span class="prompt-chip">
-                    <span class="prompt-chip-label">Passengers</span>
-                    <span class="prompt-chip-value">
-                      <?php echo (int)$totalPax; ?> pax
-                      (<?php echo (int)$pax['adults']; ?>A,
-                      <?php echo (int)$pax['children']; ?>C,
-                      <?php echo (int)$pax['infants']; ?>I)
-                    </span>
-                  </span>
-
-                  <span class="prompt-chip">
-                    <span class="prompt-chip-label">Class</span>
-                    <span class="prompt-chip-value">
-                      <?php echo htmlspecialchars($descObj['class_of_service'] ?? ''); ?>
-                    </span>
-                  </span>
-                <?php if (!empty($descObj['assistances']) && is_array($descObj['assistances'])): ?>
-                  <div>
-                    <ul class="prompt-assist-list">
-                      <?php foreach ($descObj['assistances'] as $a): ?>
-                        <li>
-                        <span class="prompt-chip">
-                          <span class="prompt-chip-label">Disability</span>
-                          <span class="prompt-chip-value">
-                                P <?php echo (int)$a['passenger']; ?> – 
-                                <?php echo htmlspecialchars($a['type']); ?>
-                          </span>
-                        </span>
-                        </li>
-                    <?php endforeach; ?>
-                    </ul>
-                  </div>
+                <?php endforeach; ?>
               <?php endif; ?>
-                </div>
-              </div>
-              
+            </div>
 
-
-                        <!-- >>> NEW: show assistance requirements from quizmaker -->
-
-
-
-              <!-- Segments + instruction -->
-              <div class="prompt-sections">
-                <?php if (!empty($descObj['segments']) && is_array($descObj['segments'])): ?>
-                  <div>
-                    <div class="prompt-section-title">Flights</div>
-                    <ul class="prompt-segment-list">
-                      <?php foreach ($descObj['segments'] as $idx => $seg): ?>
-                        <?php
-                          $org  = strtoupper(trim($seg['origin'] ?? '---'));
-                          $dst  = strtoupper(trim($seg['destination'] ?? '---'));
-                          $date = trim($seg['date'] ?? '');
-                        ?>
-                        <li class="prompt-segment-item">
-                          <div class="prompt-segment-bullet"></div>
-                          <div class="prompt-segment-body">
-                            <div class="prompt-segment-route">
-                              Flight <?php echo $idx + 1; ?>: <?php echo $org; ?> → <?php echo $dst; ?>
-                            </div>
-                            <?php if ($date !== ''): ?>
-                              <div class="prompt-segment-date">
-                                Date: <?php echo htmlspecialchars($date); ?>
-                              </div>
-                            <?php endif; ?>
+            <div class="prompt-sections">
+              <?php if (!empty($descObj['segments']) && is_array($descObj['segments'])): ?>
+                <div>
+                  <div class="prompt-section-title">Flights</div>
+                  <ul class="prompt-segment-list">
+                    <?php foreach ($descObj['segments'] as $idx => $seg): ?>
+                      <?php
+                        $org  = strtoupper(trim($seg['origin'] ?? '---'));
+                        $dst  = strtoupper(trim($seg['destination'] ?? '---'));
+                        $date = trim($seg['date'] ?? '');
+                      ?>
+                      <li class="prompt-segment-item">
+                        <span class="prompt-segment-bullet"></span>
+                        <div class="prompt-segment-body">
+                          <div class="prompt-segment-route">
+                            Flight <?php echo $idx + 1; ?>: <?php echo htmlspecialchars($org); ?> &rarr; <?php echo htmlspecialchars($dst); ?>
                           </div>
-                        </li>
-                      <?php endforeach; ?>
-                    </ul>
-                  </div>
-                <?php endif; ?>
+                          <?php if ($date !== ''): ?>
+                            <div class="prompt-segment-date">Date: <?php echo htmlspecialchars($date); ?></div>
+                          <?php endif; ?>
+                        </div>
+                      </li>
+                    <?php endforeach; ?>
+                  </ul>
+                </div>
+              <?php endif; ?>
 
-                
               <div>
                 <div class="prompt-section-title">What you need to do</div>
                 <div class="prompt-instruction">
@@ -829,135 +1553,156 @@ if (
               </div>
             </div>
           </div>
-
         <?php else: ?>
           <div class="student-prompt-empty">
             No quiz prompt available. Open this page with
             <code>?id=&lt;quiz_id&gt;</code> to see the prompt.
           </div>
         <?php endif; ?>
-            
       </div>
-    </div>
+    </section>
+  </div>
 
-    <div class="bg-container container center">
-      <form id="flightForm" action="ticket.php" method="POST" name="form_submit" autocomplete="off" class="card">
-        <p>
+  <div class="container flight-config">
+    <form id="flightForm" action="ticket.php" method="POST" name="form_submit" autocomplete="off" class="card flight-card">
+      <div class="panel-head">
+        <div>
+          <span class="section-kicker">Step 1</span>
+          <h2>Configure your flight</h2>
+          <p>Select the journey type and enter the route details from the briefing.</p>
+        </div>
+        <span class="chip"><i class="material-icons" style="font-size:15px;color:var(--brand-2);">route</i> Itinerary</span>
+      </div>
+
+      <div class="flight-type-wrap">
+        <span class="flight-type-label">Flight type</span>
+        <div class="segmented" role="radiogroup" aria-label="Flight type">
           <label>
             <input name="flight_type" type="radio" value="ONE-WAY" <?php echo ($flight_type !== 'ROUND-TRIP') ? 'checked' : ''; ?> />
-            <span>ONE-WAY</span>
+            One-way
           </label>
           <label>
             <input name="flight_type" type="radio" value="ROUND-TRIP" <?php echo ($flight_type === 'ROUND-TRIP') ? 'checked' : ''; ?> />
-            <span>ROUND-TRIP</span>
+            Round-trip
           </label>
           <label>
             <input name="flight_type" type="radio" value="MULTI-CITY" <?php echo ($flight_type === 'MULTI-CITY') ? 'checked' : ''; ?> />
-            <span>MULTI-CITY</span>
+            Multi-city
           </label>
-        </p>
-        <div class="row">
-          <!-- SINGLE ROUTE (ONE-WAY / RT) -->
-          <div id="singleRouteWrap" style="">
-            <!-- ORIGIN -->
-            <div class="col s4 md3">
-              <div class="input-field" style="position:relative;">
-                <i class="material-icons prefix">flight_takeoff</i>
-                <input type="text" id="origin_autocomplete" class="center" autocomplete="off"
-                  placeholder="e.g. MNL"
-                  value="<?php echo !empty($origin) ? htmlspecialchars(format_airport_display($origin, $iataMap)) : ''; ?>">
-                <label for="origin_autocomplete">ORIGIN</label>
-                <div class="red-text"><?php echo $errors['origin'] ?? ''; ?></div>
-                <input type="hidden" id="origin" name="origin" value="<?php echo htmlspecialchars($origin); ?>">
-              </div>
-            </div>
+        </div>
+      </div>
 
-            <!-- DESTINATION -->
-            <div class="col s4 md3">
-              <div class="input-field" style="position:relative;">
-                <i class="material-icons prefix">flight_land</i>
-                <input type="text" id="destination_autocomplete" class="center" autocomplete="off"
-                  placeholder="e.g. CEB"
-                  value="<?php echo !empty($destination) ? htmlspecialchars(format_airport_display($destination, $iataMap)) : ''; ?>">
-                <label for="destination_autocomplete">DESTINATION</label>
-                <div class="red-text"><?php echo $errors['destination'] ?? ''; ?></div>
-                <input type="hidden" id="destination" name="destination" value="<?php echo htmlspecialchars($destination); ?>">
-              </div>
-            </div>
+      <!-- SINGLE ROUTE (ONE-WAY / ROUND-TRIP) -->
+      <div id="singleRouteWrap" class="route-grid">
+        <div class="input-field">
+          <label for="origin_autocomplete">Origin</label>
+          <i class="material-icons prefix">flight_takeoff</i>
+          <input type="text" id="origin_autocomplete" autocomplete="off"
+            placeholder="<?php echo ($inputType === 'airport-code') ? 'e.g. MNL' : 'e.g. Manila'; ?>"
+            value="<?php echo !empty($origin) ? htmlspecialchars(format_airport_display($origin, $iataMap)) : ''; ?>">
+          <div class="error-text"><?php echo htmlspecialchars($errors['origin'] ?? ''); ?></div>
+          <span class="field-hint"><?php echo ($inputType === 'airport-code') ? 'Enter the 3-letter IATA code.' : 'Enter the airport or city name.'; ?></span>
+          <input type="hidden" id="origin" name="origin" value="<?php echo htmlspecialchars($origin); ?>">
+        </div>
 
-            <!-- DATES (single) -->
-            <div class="col s4 md3">
-              <div class="center">
-                <div class="row">
-                  <div class="input-field col s6">
-                    <i class="material-icons prefix">calendar_today</i>
-                    <input type="text" id="flight-date" name="flight_date" class="datepicker" value="<?php echo htmlspecialchars($flight_date); ?>" readonly>
-                    <label for="flight-date">DEPARTURE</label>
-                    <div class="red-text"><?php echo $errors['flight_date'] ?? ''; ?></div>
-                  </div>
-                  <div class="input-field col s6" id="return-date-wrapper" style="<?php echo ($flight_type === 'ROUND-TRIP') ? '' : 'display:none;'; ?>">
-                    <i class="material-icons prefix">calendar_today</i>
-                    <input type="text" id="return-date" name="return_date" class="datepicker" value="<?php echo htmlspecialchars($return_date); ?>" readonly>
-                    <label for="return-date">RETURN</label>
-                    <div class="red-text"><?php echo $errors['return_date'] ?? ''; ?></div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div class="input-field">
+          <label for="destination_autocomplete">Destination</label>
+          <i class="material-icons prefix">flight_land</i>
+          <input type="text" id="destination_autocomplete" autocomplete="off"
+            placeholder="<?php echo ($inputType === 'airport-code') ? 'e.g. CEB' : 'e.g. Cebu'; ?>"
+            value="<?php echo !empty($destination) ? htmlspecialchars(format_airport_display($destination, $iataMap)) : ''; ?>">
+          <div class="error-text"><?php echo htmlspecialchars($errors['destination'] ?? ''); ?></div>
+          <span class="field-hint"><?php echo ($inputType === 'airport-code') ? 'Enter the 3-letter IATA code.' : 'Enter the airport or city name.'; ?></span>
+          <input type="hidden" id="destination" name="destination" value="<?php echo htmlspecialchars($destination); ?>">
+        </div>
+
+        <div class="route-dates">
+          <div class="input-field">
+            <label for="flight-date">Departure</label>
+            <i class="material-icons prefix">calendar_today</i>
+            <input type="date" id="flight-date" name="flight_date" class="datepicker" value="<?php echo htmlspecialchars($flight_date); ?>" required>
+            <div class="error-text"><?php echo htmlspecialchars($errors['flight_date'] ?? ''); ?></div>
           </div>
-
-          <!-- MULTI-CITY: dynamic legs editor (hidden by default) -->
-          <div id="multiLegsWrap" style="display:none; width:100%; margin-top:10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-              <div style="font-weight:700">Multi-city Flight</div>
-              <div>
-                <button type="button" id="addLegBtn" class="btn btn-small">ADD FLIGHT</button>
-              </div>
-            </div>
-
-            <div id="legsList">
-              <!-- JS will create .leg-row entries here -->
-            </div>
+          <div class="input-field" id="return-date-wrapper" style="<?php echo ($flight_type === 'ROUND-TRIP') ? '' : 'display:none;'; ?>">
+            <label for="return-date">Return</label>
+            <i class="material-icons prefix">event</i>
+            <input type="date" id="return-date" name="return_date" class="datepicker" value="<?php echo htmlspecialchars($return_date); ?>">
+            <div class="error-text"><?php echo htmlspecialchars($errors['return_date'] ?? ''); ?></div>
           </div>
         </div>
-      </form>
-    </div>
+      </div>
 
-    <div class="container">
-      <form id="bookingForm" method="POST" action="save_booking.php">
-        <input type="hidden" name="quiz_id" value="<?php echo htmlspecialchars($quizId); ?>">
-        <input type="hidden" name="origin" id="booking_origin" value="">
-        <input type="hidden" name="destination" id="booking_destination" value="">
-        <input type="hidden" name="flight_date" id="booking_flight_date" value="">
-        <input type="hidden" name="return_date" id="booking_return_date" value="">
-        <input type="hidden" name="flight_type" id="booking_flight_type" value="">
-        <input type="hidden" name="origin_airline" id="booking_origin_airline" value="">
-        <input type="hidden" name="destination_airline" id="booking_destination_airline" value="">
-        <input type="hidden" name="booking_legs" id="booking_legs" value="">
-        <div id="ticketContainer">
-          <div class="ticket-card">
-            <button type="button" class="remove-btn" onclick="removeTicket(this)" style="display:none;">✕</button>
+      <!-- MULTI-CITY: dynamic legs editor (hidden by default) -->
+      <div id="multiLegsWrap" class="multi-city-panel" style="display:none;">
+        <div class="multi-city-head">
+          <div>
+            <span class="section-kicker" style="margin-bottom:2px;">Itinerary builder</span>
+            <strong>Multi-city flights</strong>
+          </div>
+          <button type="button" id="addLegBtn" class="btn-ghost">
+            <i class="material-icons">add</i> Add flight
+          </button>
+        </div>
+        <div id="legsList"></div>
+        <p class="small-note">Add one row per flight segment in the order you will travel.</p>
+      </div>
+    </form>
+  </div>
+
+  <div class="container">
+    <form id="bookingForm" method="POST" action="save_booking.php" class="card booking-card">
+      <input type="hidden" name="quiz_id" value="<?php echo htmlspecialchars((string)$quizId); ?>">
+      <input type="hidden" name="origin" id="booking_origin" value="">
+      <input type="hidden" name="destination" id="booking_destination" value="">
+      <input type="hidden" name="flight_date" id="booking_flight_date" value="">
+      <input type="hidden" name="return_date" id="booking_return_date" value="">
+      <input type="hidden" name="flight_type" id="booking_flight_type" value="">
+      <input type="hidden" name="origin_airline" id="booking_origin_airline" value="">
+      <input type="hidden" name="destination_airline" id="booking_destination_airline" value="">
+      <input type="hidden" name="booking_legs" id="booking_legs" value="">
+
+      <div class="panel-head">
+        <div>
+          <span class="section-kicker">Step 2</span>
+          <h2>Passengers &amp; seats</h2>
+          <p>Enter each traveller's details and choose their cabin class before picking a seat.</p>
+        </div>
+        <span class="chip"><i class="material-icons" style="font-size:15px;color:var(--brand-2);">groups</i> Up to 9 travellers</span>
+      </div>
+
+      <div id="ticketContainer">
+        <div class="ticket-card">
+          <button type="button" class="remove-btn" onclick="removeTicket(this)" title="Remove passenger" aria-label="Remove passenger" style="display:none;">
+            <i class="material-icons">close</i>
+          </button>
+
+          <div class="ticket-card-head">
             <div class="counter">Passenger 1</div>
+            <span class="ticket-tag"><i class="material-icons">confirmation_number</i> Traveller</span>
+          </div>
 
-            <div class="input-field">
-              <input type="text" name="name[]" required autocomplete="false">
+          <div class="ticket-grid">
+            <div class="input-field span-2">
               <label>Full Name</label>
+              <i class="material-icons prefix">person</i>
+              <input type="text" name="name[]" placeholder="As shown on passport" required autocomplete="off">
             </div>
-
-            <div class="row">
-              <div class="input-field col s6">
-                <input type="number" name="age[]" min="0" max="130" required oninput="checkAge(this)">
-                <label>Age</label>
-              </div>
-              <div class="input-field col s2">
-                <input type="text" name="special[]" readonly placeholder="Adult/Child/Infant">
-                <label>Passenger Type</label>
-              </div>
+            <div class="input-field">
+              <label>Age</label>
+              <i class="material-icons prefix">cake</i>
+              <input type="number" name="age[]" min="0" max="130" placeholder="e.g. 24" required oninput="checkAge(this)">
             </div>
+            <div class="input-field">
+              <label>Passenger Type</label>
+              <i class="material-icons prefix">badge</i>
+              <input type="text" name="special[]" readonly placeholder="Auto from age">
+            </div>
+          </div>
 
-            <div class="row">
-              <div class="col s6">
-                <span class="field-title">Gender</span><br>
+          <div class="ticket-row-two">
+            <div class="ticket-group">
+              <span class="field-title">Gender</span>
+              <div class="choice-row">
                 <label class="custom-radio-inline">
                   <input type="radio" name="gender[0]" value="Male" required>
                   <span class="checkmark"></span> Male
@@ -971,115 +1716,126 @@ if (
                   <span class="checkmark"></span> Prefer not to say
                 </label>
               </div>
-
-              <div class="col s6 pwd-group">
-                  <span class="field-title">Disability</span><br>
-                  <label class="custom-checkbox-inline">
-                    <input type="checkbox" name="pwd[]" onchange="toggleImpairment(this)">
-                    <span class="checkmark"></span>
-                  </label>
-
-                  <!-- Dropdown instead of free-text -->
-                  <select name="impairment[]" 
-                          class="impairment-field browser-default" 
-                          disabled 
-                          style="display:none; max-width:260px;">
-                    <option value="" disabled selected>Select assistance</option>
-                    <option value="Wheelchair Assistance">Wheelchair Assistance</option>
-                    <option value="Vision/Hearing Impairment">Vision/Hearing Impairment</option>
-                    <option value="Reduced Mobility">Reduced Mobility</option>
-                    <option value="Medical Assistance">Medical Assistance</option>
-                    <option value="Other / Special Handling">Other / Special Handling</option>
-                  </select>
-                </div>
             </div>
 
-            <div class="row">
-              <div class="input-field col s6">
-                <input type="text" name="seat[]" class="dropdown-trigger seat-input" data-target="dropdown_1" readonly required>
-                <label>Seat Type</label>
+            <div class="pwd-group ticket-group">
+              <span class="field-title">Special assistance</span>
+              <div class="pwd-controls">
+                <label class="custom-checkbox-inline">
+                  <input type="checkbox" name="pwd[]" onchange="toggleImpairment(this)">
+                  <span class="checkmark"></span>
+                  <span>Request assistance</span>
+                </label>
+                <select name="impairment[]" class="impairment-field" disabled style="display:none;">
+                  <option value="" disabled selected>Select assistance</option>
+                  <option value="Wheelchair Assistance">Wheelchair Assistance</option>
+                  <option value="Vision/Hearing Impairment">Vision/Hearing Impairment</option>
+                  <option value="Reduced Mobility">Reduced Mobility</option>
+                  <option value="Medical Assistance">Medical Assistance</option>
+                  <option value="Other / Special Handling">Other / Special Handling</option>
+                </select>
+              </div>
+            </div>
+          </div>
 
-                <ul id="dropdown_1" class="dropdown-content seat-options">
-                  <li><a data-value="Economy">Economy</a></li>
-                  <li><a data-value="Premium">Premium</a></li>
-                  <li><a data-value="Business">Business</a></li>
-                  <li><a data-value="First Class">First Class</a></li>
+          <div class="ticket-grid seat-grid">
+            <div class="input-field">
+              <label>Cabin / Seat Type</label>
+              <i class="material-icons prefix">airline_seat_recline_normal</i>
+              <div class="dropdown">
+                <input type="text" name="seat[]" class="dropdown-trigger seat-input" data-target="dropdown_1" readonly required placeholder="Choose cabin class">
+                <ul id="dropdown_1" class="dropdown-content seat-options hidden">
+                  <li><a href="#" data-value="Economy">Economy</a></li>
+                  <li><a href="#" data-value="Premium">Premium</a></li>
+                  <li><a href="#" data-value="Business">Business</a></li>
+                  <li><a href="#" data-value="First Class">First Class</a></li>
                 </ul>
               </div>
-              <div class="input-field col s6">
-                <label for="">SEAT NUMBER</label>
-                <input type="text" name="seat_number[]" class="seat-number-input" placeholder="Seat (e.g., 12A)" required>
-              </div>
             </div>
-
+            <div class="input-field">
+              <label>Seat Number</label>
+              <i class="material-icons prefix">event_seat</i>
+              <input type="text" name="seat_number[]" class="seat-number-input" placeholder="Pick a seat" autocomplete="off" required>
+            </div>
           </div>
         </div>
+      </div>
 
-        <div class="add-btn">
-          <button type="button" id="addTicketBtn" class="btn-floating">+</button>
-        </div>
+      <div class="passenger-toolbar">
+        <button type="button" id="addTicketBtn" class="btn-ghost add-passenger-btn">
+          <i class="material-icons">person_add</i> Add passenger
+        </button>
+        <span class="small-note">The cabin class you choose determines which seat map opens.</span>
+      </div>
 
-        <div class="form-actions">
-          <button type="button" id="openSummary" class="btn waves-effect waves-light">
-            Confirm Booking
-          </button>
-        </div>
-      </form>
+      <div class="form-actions">
+        <button type="button" id="openSummary" class="btn-primary btn-large">
+          <i class="material-icons">task_alt</i> Confirm Booking
+        </button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<div id="summaryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+  <div class="modal-content">
+    <div class="modal-eyebrow">Review</div>
+    <h4 id="summaryTitle">Booking Summary</h4>
+    <div id="summaryContent"></div>
+    <div id="summaryError" class="summary-error" style="display:none;"></div>
+  </div>
+  <div class="modal-footer">
+    <button id="modalCancelBtn" type="button" class="btn-ghost">Cancel</button>
+    <button id="modalConfirmBtn" type="button" class="btn-primary">Confirm Booking</button>
+  </div>
+</div>
+
+<div id="seatPickerModal" class="modal modal-fixed-footer hidden" role="dialog" aria-modal="true" aria-labelledby="seatPickerTitle">
+  <div class="modal-content">
+    <div class="seat-modal-head">
+      <div>
+        <div class="modal-eyebrow">Cabin map</div>
+        <h4 id="seatPickerTitle">Seat Picker</h4>
+      </div>
+      <span class="badge info"><i class="material-icons" style="font-size:14px;">airline_seat_recline_normal</i> Choose one seat</span>
+    </div>
+    <p class="seat-legend-note">
+      First: rows 1&ndash;6 (1&ndash;2&ndash;1), Business: 7&ndash;20 (1&ndash;2&ndash;1), Premium: 25&ndash;27 (2&ndash;4&ndash;2), Economy: 30&ndash;40 (3&ndash;4&ndash;3)
+    </p>
+
+    <div class="seat-map-wrapper">
+      <div id="cabinContainer"></div>
+      <div id="seatMap" class="seat-map" aria-label="Seat map" role="application"></div>
     </div>
 
-    <div id="summaryModal" class="modal">
-      <div class="modal-content">
-        <h4>Booking Summary</h4>
-        <div id="summaryContent"></div>
-        <div id="summaryError" style="color:#c62828; display:none; margin-top:10px;"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="modalConfirmBtn" type="button" class="btn green">Confirm Booking</button>
-        <button id="modalCancelBtn" type="button" class="btn red">Cancel</button>
-      </div>
+    <div class="legend">
+      <span><span class="box selected"></span> Selected</span>
+      <span><span class="box disabled"></span> Taken / Unavailable</span>
+    </div>
+    <div class="legend">
+      <span><span class="box cabin-first"></span> First Class</span>
+      <span><span class="box cabin-business"></span> Business Class</span>
+      <span><span class="box cabin-premium"></span> Premium Economy</span>
+      <span><span class="box cabin-economy"></span> Economy</span>
     </div>
 
-    <!-- Seat Picker Modal -->
-    <div id="seatPickerModal" class="modal modal-fixed-footer">
-      <div class="modal-content">
-        <h5>Seat Picker</h5>
-        <p class="grey-text text-darken-1" style="margin-top:-4px;">
-          First: rows 1–6 (1–2–1), Business: 7–20 (1–2–1), Premium: 25–27 (2–4–2), Economy: 30–40 (3–4–3)
-        </p>
-
-        <div class="seat-map-wrapper">
-          <div id="cabinContainer"></div>
-          <div id="seatMap" class="seat-map" aria-label="Seat map" role="application"></div>
-        </div>
-
-        <div class="legend">
-          <span><span class="box selected"></span> Selected</span>
-          <span><span class="box disabled"></span> Taken / Unavailable</span>
-        </div>
-        <div class="legend">
-          <span><span class="box" style="background:#1e88e5"></span> First Class</span>
-          <span><span class="box" style="background:#fb8c00"></span> Business Class</span>
-          <span><span class="box" style="background:#7e57c2"></span> Premium Economy</span>
-          <span><span class="box" style="background:#43a047"></span> Economy</span>
-        </div>
-
-        <div class="selection-summary">
-          <h6>Selected seat</h6>
-          <div id="selectedChips" class="chips"></div>
-          <p id="summaryText" class="grey-text text-darken-1"></p>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <a id="clearSeatSelectionBtn" class="btn-flat">Clear</a>
-        <a class="modal-close btn" id="seatModalDoneBtn">Done</a>
-      </div>
+    <div class="selection-summary">
+      <h6>Selected seat</h6>
+      <div id="selectedChips" class="chips"></div>
+      <p id="summaryText" class="grey-text" style="margin:6px 0 0;font-size:0.82rem;"></p>
     </div>
+  </div>
+
+  <div class="modal-footer">
+    <button type="button" id="clearSeatSelectionBtn" class="btn-ghost">Clear</button>
+    <button type="button" class="btn modal-close" id="seatModalDoneBtn">Done</button>
+  </div>
+</div>
 
 <script>const IATA_DATA = <?php echo json_encode($iataData, JSON_UNESCAPED_UNICODE); ?>;</script>
 
 <script>
-  // 🔹 Make the PHP-generated student prompt available in JS
+  // Ã°Å¸â€Â¹ Make the PHP-generated student prompt available in JS
   const QUIZ_PROMPT = <?php echo json_encode($descObj['description'] ?? null); ?>;
   const QUIZ_TYPE   = <?php echo json_encode($quiz['input_type'] ?? null); ?>;
   window.IATA_DATA = <?php echo json_encode($iataData); ?>;
@@ -1088,6 +1844,49 @@ if (
     // ====== SEAT PICKER (BOEING 777) CORE VARS ======
     let seatPickerModalInstance = null;
     let seatNumberTargetInput = null;       // which passenger input we're editing
+    let summaryModal = null;                // vanilla shim for summaryModal.open()/close()
+
+    // Vanilla shim for updateTextFields - toggles 'active' class on labels
+    function updateTextFieldsInCard(card) {
+      if (!card) return;
+      const labels = card.querySelectorAll('.input-field label');
+      labels.forEach(label => {
+        const input = label.htmlFor ? document.querySelector('#' + label.htmlFor) : null;
+        if (input && input.value) {
+          label.classList.add('active');
+        } else {
+          label.classList.remove('active');
+        }
+      });
+    }
+
+    // Vanilla toast helper
+    function showToast(msg) {
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = msg;
+      toast.style.cssText = `
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #dc3545;
+        color: white;
+        padding: 12px 24px;
+        border-radius: 8px;
+        z-index: 9999;
+        font-size: 14px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        animation: slideIn 0.3s ease;
+      `;
+      document.body.appendChild(toast);
+      // Auto-dismiss after 3 seconds
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
     let activeCabinKeyForSelection = null;  // 'economy' | 'business' | 'premium' | 'first'
     let selectedSeats = new Set();          // single seat at a time
     let lastClickedSeat = null;
@@ -1101,7 +1900,7 @@ if (
         className: 'first',
         startRow: 1,
         endRow: 6,
-        letters: ['A', '', 'D', 'G', '', 'K'] // 1–2–1
+        letters: ['A', '', 'D', 'G', '', 'K'] // 1Ã¢â‚¬â€œ2Ã¢â‚¬â€œ1
       },
       {
         key: 'business',
@@ -1222,9 +2021,7 @@ if (
 
       // must be in the active cabin
       if (activeCabinKeyForSelection && seatCabinKey !== activeCabinKeyForSelection) {
-        if (typeof M !== 'undefined' && M.toast) {
-          M.toast({html: 'Please pick a seat in the selected class only.'});
-        }
+        showToast('Please pick a seat in the selected class only.');
         return;
       }
 
@@ -1256,9 +2053,7 @@ if (
       if (selectedSeats.size === 1 && seatNumberTargetInput) {
         const chosen = Array.from(selectedSeats)[0];
         seatNumberTargetInput.value = chosen;
-        if (typeof M !== 'undefined' && M.updateTextFields) {
-          M.updateTextFields();
-        }
+        updateTextFieldsInCard(seatNumberTargetInput.closest('.ticket-card'));
         if (seatPickerModalInstance && seatPickerModalInstance.close) {
           seatPickerModalInstance.close();
         }
@@ -1276,7 +2071,7 @@ if (
       updateSeatSummary();
 
       CABINS.forEach(cabin => {
-        const rowsText = cabin.startRow + '–' + cabin.endRow;
+        const rowsText = cabin.startRow + ' to ' + cabin.endRow;
         const headerEl = createCabinHeader(cabin.name, rowsText, cabin.className, cabin.key);
         cabinContainerEl.appendChild(headerEl);
 
@@ -1309,7 +2104,7 @@ if (
             seatBtn.setAttribute('data-cabin', cabin.name);
             seatBtn.setAttribute('data-cabin-key', cabin.key);
             seatBtn.setAttribute('aria-pressed', 'false');
-            seatBtn.setAttribute('title', `${seatId} – ${cabin.name}`);
+            seatBtn.setAttribute('title', `${seatId} - ${cabin.name}`);
             seatBtn.setAttribute('aria-label', `Seat ${seatId} in ${cabin.name}`);
 
             seatBtn.addEventListener('click', (ev) => onSeatClick(ev, seatBtn));
@@ -1337,31 +2132,33 @@ if (
     const wrap = document.createElement('div');
     wrap.className = 'leg-row';
     wrap.dataset.legIndex = legIndex;
-    wrap.style = 'display:flex; gap:8px; align-items:center; margin-bottom:6px;';
 
     wrap.innerHTML = `
-      <div style="flex:1;">
+      <div class="leg-field">
         <div class="input-field">
-          <input type="text" class="leg-origin-display" id="leg_origin_display_${idx}_${legIndex}">
           <label for="leg_origin_display_${idx}_${legIndex}">Origin</label>
+          <i class="material-icons prefix">flight_takeoff</i>
+          <input type="text" class="leg-origin-display" id="leg_origin_display_${idx}_${legIndex}" placeholder="${QUIZ_TYPE === 'airport-code' ? 'Origin IATA (e.g. MNL)' : 'Origin airport / city'}" autocomplete="off">
           <input type="hidden" class="leg-origin-iata" id="leg_origin_iata_${idx}_${legIndex}" name="leg_origin_iata[]">
         </div>
       </div>
-      <div style="flex:1;">
+      <div class="leg-field">
         <div class="input-field">
-          <input type="text" class="leg-destination-display" id="leg_dest_display_${idx}_${legIndex}" >
           <label for="leg_dest_display_${idx}_${legIndex}">Destination</label>
+          <i class="material-icons prefix">flight_land</i>
+          <input type="text" class="leg-destination-display" id="leg_dest_display_${idx}_${legIndex}" placeholder="${QUIZ_TYPE === 'airport-code' ? 'Destination IATA (e.g. CEB)' : 'Destination airport / city'}" autocomplete="off">
           <input type="hidden" class="leg-destination-iata" id="leg_dest_iata_${idx}_${legIndex}" name="leg_destination_iata[]">
         </div>
       </div>
-      <div style="width:180px;">
+      <div class="leg-field leg-field-date">
         <div class="input-field">
-          <input type="text" class="leg-date datepicker" id="leg_date_${idx}_${legIndex}" name="leg_date[]">
           <label for="leg_date_${idx}_${legIndex}">Date</label>
+          <i class="material-icons prefix">calendar_today</i>
+          <input type="text" class="leg-date datepicker" id="leg_date_${idx}_${legIndex}" name="leg_date[]">
         </div>
       </div>
-      <div style="width:36px;">
-        <button type="button" class="btn-flat remove-leg" title="Remove leg">&minus;</button>
+      <div class="leg-remove-wrap">
+        <button type="button" class="remove-leg" title="Remove leg" aria-label="Remove leg"><i class="material-icons">delete_outline</i></button>
       </div>
     `;
 
@@ -1395,15 +2192,21 @@ if (
 
   function addLeg(prefill = null) {
     if (!legsListEl) return;
-    const idx = 0; // only one ticket context — keep idx 0 to match IDs
+    const idx = 0; // only one ticket context Ã¢â‚¬â€ keep idx 0 to match IDs
     const legIndex = legsListEl.querySelectorAll('.leg-row').length;
     const row = createLegRow(idx, legIndex, prefill);
     legsListEl.appendChild(row);
 
-    // init datepicker for this row
+    // init datepicker for this row - vanilla JS replacement
     const dateInput = row.querySelector('.datepicker');
     if (dateInput) {
-      M.Datepicker.init(dateInput, { format:'yyyy-mm-dd', minDate: new Date(), autoClose:true });
+      dateInput.type = 'date';
+      dateInput.min = new Date().toISOString().split('T')[0];
+      // Set initial active state on label if value exists
+      const lbl = document.querySelector('label[for="'+dateInput.id+'"]') || document.querySelector('.native-label[for="'+dateInput.id+'"]');
+      if (lbl) {
+        lbl.classList.toggle('active', !!dateInput.value);
+      }
     }
 
     // attach autocomplete/behaviour for display <-> iata mapping
@@ -1413,7 +2216,7 @@ if (
     const destIata = row.querySelector('.leg-destination-iata');
 
     if (QUIZ_TYPE === 'code-airport') {
-      // users will type airport name (student answers with name) — store name in display and also attempt to lookup code
+      // users will type airport name (student answers with name) Ã¢â‚¬â€ store name in display and also attempt to lookup code
       if (originDisplay) initAirportNameDropdown(originDisplay.id, originIata.id);
       if (destDisplay) initAirportNameDropdown(destDisplay.id, destIata.id);
     } else {
@@ -1422,13 +2225,22 @@ if (
       if (destDisplay) initPlainIataInput(destDisplay.id, destIata.id);
     }
 
-    // hide remove on first leg
+    // hide remove when only one leg remains
+    function refreshLegRemoveButtons() {
+      const rows = legsListEl.querySelectorAll('.leg-row');
+      rows.forEach(r => {
+        const b = r.querySelector('.remove-leg');
+        if (b) b.style.display = (rows.length <= 1) ? 'none' : '';
+      });
+    }
+    refreshLegRemoveButtons();
+
     const removeBtn = row.querySelector('.remove-leg');
     if (removeBtn) {
       removeBtn.addEventListener('click', function (e) {
         e.preventDefault();
         row.remove();
-        // re-index ids if you want (not required)
+        refreshLegRemoveButtons();
       });
     }
   }
@@ -1530,34 +2342,30 @@ if (
 
       function initIataDropdown(inputId) {
         const input = document.getElementById(inputId);
-        if (!input || typeof M === 'undefined' || !M.Autocomplete || !window.IATA_DATA) return;
-
-        const data = {};
-        // Build autocomplete entries: "MNL — MANILA / PHILIPPINES / NINOY AQUINO INTL"
-        window.IATA_DATA.forEach(it => {
-          const parts = [];
-          if (it.city) parts.push(it.city);
-          if (it.country) parts.push(it.country);
-          if (it.name) parts.push(it.name);
-          const label = `${it.code} — ${parts.join(' / ')}`;
-          data[label] = null; // Materialize wants { text: null } if no icon
-        });
-
-        M.Autocomplete.init(input, {
-          data,
-          minLength: 1,
-          onAutocomplete: (val) => {
-            // Extract first 3 letters as IATA code
-            const m = val.match(/^([A-Za-z]{3})/);
-            if (m) {
-              input.value = m[1].toUpperCase();
-              // Trigger input so initPlainIataInput syncs hidden field
-              input.dispatchEvent(new Event('input'));
-            }
-          }
+        if (!input || !window.IATA_DATA) return;
+        const listId = inputId + '_iata_codes';
+        let datalist = document.getElementById(listId);
+        if (!datalist) {
+          datalist = document.createElement('datalist');
+          datalist.id = listId;
+          window.IATA_DATA.forEach(function (it) {
+            if (!it || !it.code) return;
+            const opt = document.createElement('option');
+            const bits = [it.code];
+            if (it.city) bits.push(it.city);
+            if (it.country) bits.push(it.country);
+            if (it.name) bits.push(it.name);
+            opt.value = it.code;
+            opt.label = bits.join(' - ');
+            datalist.appendChild(opt);
+          });
+          document.body.appendChild(datalist);
+        }
+        input.setAttribute('list', listId);
+        input.addEventListener('input', function () {
+          this.value = (this.value || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
         });
       }
-
       function escapeHtml(s) {
         return String(s).replace(/[&<>"']/g, function (m) {
           return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]);
@@ -1568,18 +2376,73 @@ if (
       window.IATA_LOOKUP = {};
       IATA_DATA.forEach(it => window.IATA_LOOKUP[it.code] = it.name);
 
-      const elemsDate = document.querySelectorAll('.datepicker');
-      M.Datepicker.init(elemsDate, {
-        format: 'yyyy-mm-dd',
-        minDate: new Date(),
-        autoClose: true,
+      // Use native date inputs (styled by css/app.css)
+      const todayStr = new Date().toISOString().split('T')[0];
+      document.querySelectorAll('.datepicker').forEach(function(elem) {
+        if (elem.type !== 'date') elem.type = 'date';
+        if (!elem.min) elem.min = todayStr;
       });
 
-      const dropdowns = document.querySelectorAll('.dropdown-trigger');
-      M.Dropdown.init(dropdowns);
-
+      // Dropdowns (event delegation also covers cloned passenger cards)
+      document.addEventListener('click', function (e) {
+        const trigger = e.target.closest('.dropdown-trigger');
+        if (trigger) {
+          e.preventDefault();
+          const ddNow = trigger.getAttribute('data-target') ? document.getElementById(trigger.getAttribute('data-target')) : trigger.nextElementSibling;
+          const isOpen = !ddNow || ddNow.classList.contains('hidden');
+          document.querySelectorAll('.seat-options.dropdown-content').forEach(function (dd) {
+            dd.classList.add('hidden');
+            dd.classList.remove('block');
+          });
+          document.querySelectorAll('.dropdown-trigger').forEach(function (t) { t.classList.remove('open'); });
+          if (isOpen && ddNow) {
+            ddNow.classList.remove('hidden');
+            ddNow.classList.add('block');
+            trigger.classList.add('open');
+          }
+          return;
+        }
+        if (!e.target.closest('.dropdown')) {
+          document.querySelectorAll('.seat-options.dropdown-content').forEach(function (dd) {
+            dd.classList.add('hidden');
+            dd.classList.remove('block');
+          });
+          document.querySelectorAll('.dropdown-trigger').forEach(function (t) { t.classList.remove('open'); });
+        }
+      });
       const modalElem = document.getElementById('summaryModal');
-      const summaryModal = M.Modal.init(modalElem, {dismissible: true});
+      // Vanilla JS Modal shim for summaryModal
+      if (modalElem) {
+        summaryModal = {
+          open() {
+            modalElem.classList.remove('hidden');
+            modalElem.classList.add('block');
+            modalElem.style.display = '';
+            document.body.style.overflow = 'hidden';
+          },
+          close() {
+            modalElem.classList.add('hidden');
+            modalElem.classList.remove('block');
+            modalElem.style.display = 'none';
+            document.body.style.overflow = '';
+          },
+          isOpen() {
+            return modalElem.style.display !== 'none' && !modalElem.classList.contains('hidden');
+          }
+        };
+        // Overlay click to close
+        modalElem.addEventListener('click', function(e) {
+          if (e.target === modalElem || e.target.classList.contains('modal-close')) {
+            summaryModal.close();
+          }
+        });
+        // Escape key to close
+        document.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape' && summaryModal.isOpen()) {
+            summaryModal.close();
+          }
+        });
+      }
       const openBtn = document.getElementById('openSummary');
       const confirmBtn = document.getElementById('modalConfirmBtn');
       const cancelBtn = document.getElementById('modalCancelBtn');
@@ -1590,8 +2453,37 @@ if (
 
       // ===== init seat picker modal =====
       const seatPickerElem = document.getElementById('seatPickerModal');
-      if (seatPickerElem && M && M.Modal) {
-        seatPickerModalInstance = M.Modal.init(seatPickerElem, {dismissible:true});
+      // Vanilla JS Modal shim for seat picker
+      if (seatPickerElem) {
+        seatPickerModalInstance = {
+          open() {
+            seatPickerElem.classList.remove('hidden');
+            seatPickerElem.classList.add('block');
+            seatPickerElem.style.display = '';
+            document.body.style.overflow = 'hidden';
+          },
+          close() {
+            seatPickerElem.classList.add('hidden');
+            seatPickerElem.classList.remove('block');
+            seatPickerElem.style.display = 'none';
+            document.body.style.overflow = '';
+          },
+          isOpen() {
+            return seatPickerElem.style.display !== 'none' && !seatPickerElem.classList.contains('hidden');
+          }
+        };
+        // Overlay click to close
+        seatPickerElem.addEventListener('click', function(e) {
+          if (e.target === seatPickerElem || e.target.classList.contains('modal-close')) {
+            seatPickerModalInstance.close();
+          }
+        });
+        // Escape key to close
+        document.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape' && seatPickerModalInstance.isOpen()) {
+            seatPickerModalInstance.close();
+          }
+        });
         generateSeatLayout();
       }
       document.addEventListener('click', function (e) {
@@ -1619,9 +2511,7 @@ if (
             const chosen = Array.from(selectedSeats)[0] || '';
             if (chosen) {
               seatNumberTargetInput.value = chosen;
-              if (typeof M !== 'undefined' && M.updateTextFields) {
-                M.updateTextFields();
-              }
+              updateTextFieldsInCard(seatNumberTargetInput.closest('.ticket-card'));
             }
           }
 
@@ -1652,48 +2542,46 @@ if (
       function initAirportNameDropdown(inputId, hiddenId) {
         const input  = document.getElementById(inputId);
         const hidden = document.getElementById(hiddenId);
-        if (!input || !hidden || typeof M === 'undefined' || !M.Autocomplete || !window.IATA_DATA) return;
+        if (!input || !hidden || !window.IATA_DATA) return;
 
-        const data = {};
-
-        // Build dropdown entries: NAME - CITY - COUNTRY (NO IATA CODE)
+        // Build suggestions in the same label format used for grading:
+        // AIRPORT NAME - CITY - COUNTRY (NO IATA CODE)
+        const labels = [];
+        const seen = new Set();
         window.IATA_DATA.forEach(it => {
           const parts = [];
-          if (it.name)    parts.push(it.name.toUpperCase());
-          if (it.city)    parts.push(it.city.toUpperCase());
-          if (it.country) parts.push(it.country.toUpperCase());
+          if (it.name)    parts.push(String(it.name).toUpperCase());
+          if (it.city)    parts.push(String(it.city).toUpperCase());
+          if (it.country) parts.push(String(it.country).toUpperCase());
           if (!parts.length) return;
-
-          const label = parts.join(' - ');  // 👈 NO it.code here
-          data[label] = null;               // Materialize autocomplete format
+          const label = parts.join(' - ');
+          if (!seen.has(label)) { seen.add(label); labels.push(label); }
         });
+        labels.sort();
 
-        M.Autocomplete.init(input, {
-          data,
-          minLength: 1,
-          onAutocomplete: (val) => {
-            // Show the full label in the visible input (name / city / country)
-            input.value = val.toUpperCase();
+        // Native datalist autocomplete (clean, keyboard-friendly)
+        const listId = inputId + '_iata_list';
+        let datalist = document.getElementById(listId);
+        if (!datalist) {
+          datalist = document.createElement('datalist');
+          datalist.id = listId;
+          labels.forEach(label => {
+            const opt = document.createElement('option');
+            opt.value = label;
+            datalist.appendChild(opt);
+          });
+          document.body.appendChild(datalist);
+        }
+        input.setAttribute('list', listId);
 
-            // Store the student's "answer" in the hidden field (you want name, not code)
-            hidden.value = val.toUpperCase();
-
-            // If you EVER want to store the IATA code internally instead, you can change this:
-            // const match = window.IATA_DATA.find(it => {
-            //   const parts = [];
-            //   if (it.name)    parts.push(it.name.toUpperCase());
-            //   if (it.city)    parts.push(it.city.toUpperCase());
-            //   if (it.country) parts.push(it.country.toUpperCase());
-            //   return parts.join(' - ') === val.toUpperCase();
-            // });
-            // hidden.value = match ? match.code.toUpperCase() : val.toUpperCase();
-
-            input.dispatchEvent(new Event('input'));
-          }
-        });
+        const sync = () => {
+          hidden.value = (input.value || '').trim().toUpperCase();
+        };
+        input.addEventListener('input', sync);
+        input.addEventListener('change', sync);
+        input.addEventListener('blur', sync);
+        if (input.value && !hidden.value) sync();
       }
-
-
       function initPlainIataInput(displayId, hiddenId) {
         const display = document.getElementById(displayId);
         const hidden  = document.getElementById(hiddenId);
@@ -1728,31 +2616,27 @@ if (
           initPlainIataInput('destination_autocomplete', 'destination');
         }
 
-      // seat class dropdown click handler (for first ticket; clones are wired later)
-      document.querySelectorAll('.seat-options a').forEach(item => {
-        item.addEventListener('click', function (e) {
-          e.preventDefault();
-          const value = this.getAttribute('data-value');
-          const dropdown = this.closest('.dropdown-content');
-          const targetId = dropdown && dropdown.getAttribute('id');
-          const input = document.querySelector(`[data-target="${targetId}"]`);
-
-          if (input) {
-            input.value = value;
-            M.updateTextFields();
-
-            // 🔁 Reset seat number when seat type changes
-            const card = input.closest('.ticket-card');
-            if (card) {
-              const seatNumInput = card.querySelector('.seat-number-input');
-              if (seatNumInput) {
-                seatNumInput.value = '';
-              }
-            }
-          }
-        });
+      // Seat class option selection (delegated so cloned passenger cards work too)
+      document.addEventListener('click', function (e) {
+        const item = e.target.closest('.seat-options a');
+        if (!item) return;
+        e.preventDefault();
+        const value = item.getAttribute('data-value');
+        const dropdown = item.closest('.dropdown-content');
+        const card = item.closest('.ticket-card');
+        const trigger = card ? card.querySelector('.dropdown-trigger') : null;
+        if (dropdown) {
+          dropdown.classList.add('hidden');
+          dropdown.classList.remove('block');
+        }
+        if (trigger) {
+          trigger.value = value;
+          trigger.classList.remove('open');
+          if (card) updateTextFieldsInCard(card);
+          const seatNumInput = card ? card.querySelector('.seat-number-input') : null;
+          if (seatNumInput) seatNumInput.value = '';
+        }
       });
-
       let ticketCount = 1;
       const maxTickets = 9;
 
@@ -1811,7 +2695,7 @@ if (
 
       document.getElementById('addTicketBtn').addEventListener('click', () => {
         if (ticketCount >= maxTickets) {
-          M.toast({ html: 'Maximum of 9 passengers per booking!' });
+          showToast('Maximum of 9 passengers per booking!');
           return;
         }
         const container = document.getElementById('ticketContainer');
@@ -1850,26 +2734,13 @@ if (
 
         newTicket.querySelector('.counter').textContent = `Passenger ${ticketCount}`;
         const rem = newTicket.querySelector('.remove-btn');
-        if (rem) rem.style.display = 'block';
+        if (rem) rem.style.display = 'inline-flex';
 
         container.appendChild(newTicket);
-        M.updateTextFields();
+        updateTextFieldsInCard(newTicket.querySelector('.ticket-card'));
 
         attachSeatNumberPickerHandlers(newTicket);
 
-        const newDropdownTrigger = newTicket.querySelector('.dropdown-trigger');
-        if (newDropdownTrigger) M.Dropdown.init(newDropdownTrigger);
-
-        newTicket.querySelectorAll('.seat-options a').forEach(item => {
-          item.addEventListener('click', function(e) {
-            e.preventDefault();
-            const value = this.getAttribute('data-value');
-            const dropdown = this.closest('.dropdown-content');
-            const targetId = dropdown && dropdown.getAttribute('id');
-            const input = newTicket.querySelector(`[data-target="${targetId}"]`);
-            if (input) { input.value = value; M.updateTextFields(); }
-          });
-        });
       });
 
       function removeTicket(btn) {
@@ -1916,7 +2787,47 @@ if (
       }
       window.checkAge = checkAge;
 
-      function toggleImpairment(checkbox) {
+      function showToast(msg) {
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = msg;
+  toast.style.cssText = `
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #dc3545;
+    color: white;
+    padding: 12px 24px;
+    border-radius: 8px;
+    z-index: 9999;
+    font-size: 14px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    animation: slideIn 0.3s ease;
+  `;
+  document.body.appendChild(toast);
+  // Auto-dismiss after 3 seconds
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transition = 'opacity 0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+function updateTextFieldsInCard(card) {
+  if (!card) return;
+  const labels = card.querySelectorAll('.input-field label');
+  labels.forEach(label => {
+    const input = label.htmlFor ? document.querySelector('#' + label.htmlFor) : null;
+    if (input && input.value) {
+      label.classList.add('active');
+    } else {
+      label.classList.remove('active');
+    }
+  });
+}
+
+function toggleImpairment(checkbox) {
         const field = checkbox.closest('.pwd-group').querySelector('.impairment-field');
         if (!field) return;
 
@@ -1950,29 +2861,29 @@ if (
       });
 
       function showServerErrors(errors) {
-        document.querySelectorAll('.red-text').forEach(el => el.textContent = '');
+        document.querySelectorAll('.error-text').forEach(el => el.textContent = '');
         if (!errors) return;
         if (errors.origin) {
-          const originErr = document.querySelector('#origin_autocomplete').closest('.input-field').querySelector('.red-text');
+          const originErr = document.querySelector('#origin_autocomplete').closest('.input-field').querySelector('.error-text');
           if (originErr) originErr.textContent = errors.origin;
         }
         if (errors.destination) {
-          const destErr = document.querySelector('#destination_autocomplete').closest('.input-field').querySelector('.red-text');
+          const destErr = document.querySelector('#destination_autocomplete').closest('.input-field').querySelector('.error-text');
           if (destErr) destErr.textContent = errors.destination;
         }
         if (errors.flight_date) {
-          const dateErr = document.querySelector('#flight-date').closest('.input-field').querySelector('.red-text');
+          const dateErr = document.querySelector('#flight-date').closest('.input-field').querySelector('.error-text');
           if (dateErr) dateErr.textContent = errors.flight_date;
         }
         if (errors.return_date) {
           const retErrWrapper = document.querySelector('#return-date');
           if (retErrWrapper) {
-            const retErr = retErrWrapper.closest('.input-field').querySelector('.red-text');
+            const retErr = retErrWrapper.closest('.input-field').querySelector('.error-text');
             if (retErr) retErr.textContent = errors.return_date;
           }
         }
-        if (errors.login) M.toast({ html: errors.login });
-        if (errors.db) M.toast({ html: 'Server error: ' + errors.db });
+        if (errors.login) showToast(errors.login);
+        if (errors.db) showToast('Server error: ' + errors.db);
       }
 
 
@@ -1981,25 +2892,30 @@ if (
 
         const tickets = document.querySelectorAll('.ticket-card');
         const passengerCount = tickets.length;
-        const typeLabel = (flight.flight_type === 'ROUND-TRIP') ? 'ROUND-TRIP (round trip)' : 'One-way';
+        const typeLabel = (flight.flight_type === 'ROUND-TRIP') ? 'Round-trip'
+                        : (flight.flight_type === 'MULTI-CITY') ? 'Multi-city'
+                        : 'One-way';
 
-        // 🔹 Start summary HTML, include quiz student prompt if available
         let html = '';
 
         if (QUIZ_PROMPT) {
-          html += `<p><strong>Student prompt:</strong> ${escapeHtml(QUIZ_PROMPT)}</p><hr>`;
+          html += `<div class="summary-note"><i class="material-icons">assignment</i><div><strong>Student prompt</strong>${escapeHtml(QUIZ_PROMPT)}</div></div>`;
         }
 
-        html += `<p><strong>Origin:</strong> ${escapeHtml(flight.origin)}</p>
-                <p><strong>Destination:</strong> ${escapeHtml(flight.destination)}</p>
-                <p><strong>Departure:</strong> ${escapeHtml(flight.flight_date)}</p>`;
+        html += `<div class="summary-grid">
+          <div class="summary-item"><span>Origin</span><strong>${escapeHtml(flight.origin || '—')}</strong></div>
+          <div class="summary-item"><span>Destination</span><strong>${escapeHtml(flight.destination || '—')}</strong></div>
+          <div class="summary-item"><span>Departure</span><strong>${escapeHtml(flight.flight_date || '—')}</strong></div>`;
 
         if (flight.flight_type === 'ROUND-TRIP') {
-          html += `<p><strong>Return:</strong> ${escapeHtml(flight.return_date)}</p>`;
+          html += `<div class="summary-item"><span>Return</span><strong>${escapeHtml(flight.return_date || '—')}</strong></div>`;
         }
 
-        html += `<p><strong>Type:</strong> ${escapeHtml(typeLabel)}</p>
-                <p><strong>Passengers:</strong> ${passengerCount}</p><hr><h5>Passenger Details:</h5>`;
+        html += `<div class="summary-item"><span>Trip type</span><strong>${escapeHtml(typeLabel)}</strong></div>
+          <div class="summary-item"><span>Passengers</span><strong>${passengerCount}</strong></div>
+        </div>
+        <div class="prompt-section-title">Passenger details</div>
+        <div class="summary-passengers">`;
 
         tickets.forEach((card, idx) => {
           const name = (card.querySelector('input[name="name[]"]') || {}).value || '';
@@ -2012,21 +2928,24 @@ if (
           const pwdCheckbox = card.querySelector('input[type="checkbox"]');
           const pwd = (pwdCheckbox && pwdCheckbox.checked) ? (card.querySelector('.impairment-field').value || 'PWD') : 'None';
 
-          html += `<div style="margin-bottom:10px;">
-                    <strong>Passenger ${idx + 1}</strong><br>
-                    Name: ${escapeHtml(name)}<br>
-                    Age: ${escapeHtml(age)} (${escapeHtml(type)})<br>
-                    Gender: ${escapeHtml(gender)}<br>
-                    Seat Class: ${escapeHtml(seat)}<br>
-                    Seat Number: ${escapeHtml(seatNumber)}<br>
-                    Disability: ${escapeHtml(pwd)}<br>
-                  </div><hr>`;
+          html += `<div class="summary-passenger">
+            <h5>Passenger ${idx + 1}${type ? ' &middot; ' + escapeHtml(type) : ''}</h5>
+            <div class="summary-passenger-grid">
+              <div><b>Name</b><br>${escapeHtml(name || '—')}</div>
+              <div><b>Age</b><br>${escapeHtml(age || '—')}</div>
+              <div><b>Gender</b><br>${escapeHtml(gender)}</div>
+              <div><b>Assistance</b><br>${escapeHtml(pwd)}</div>
+              <div><b>Seat class</b><br>${escapeHtml(seat || '—')}</div>
+              <div><b>Seat number</b><br>${escapeHtml(seatNumber || '—')}</div>
+            </div>
+          </div>`;
         });
+
+        html += `</div>`;
 
         summaryContent.innerHTML = html;
         summaryModal.open();
       }
-
       openBtn.addEventListener('click', function (e) {
         e.preventDefault();
         showServerErrors(null);
@@ -2058,18 +2977,19 @@ if (
             json = JSON.parse(text);
           } catch (err) {
             console.error('Validation response is not valid JSON:', text);
-            M.toast({ html: 'Server returned unexpected response while validating. Check console.' });
+            showToast('Server returned unexpected response while validating. Check console.');
             summaryError.style.display = 'block';
-            summaryError.textContent = 'Server validation error — see console for details.';
+            summaryError.textContent = 'Server validation error - see console for details.';
             return;
           }
 
           if (!json) {
-            M.toast({ html: 'Invalid server response' });
+            showToast('Invalid server response');
             return;
           }
           if (!json.ok) {
             showServerErrors(json.errors || {});
+            showToast('Please fix the highlighted errors before continuing.');
             if (json.errors && Object.keys(json.errors).length) {
               summaryError.style.display = 'block';
               summaryError.textContent = 'Please fix the highlighted errors before continuing.';
@@ -2081,7 +3001,7 @@ if (
         })
         .catch(err => {
           console.error('Validation error', err);
-          M.toast({ html: 'Network or server error while validating. Try again.' });
+          showToast('Network or server error while validating. Try again.');
         });
       });
 
@@ -2155,1030 +3075,4 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
-
 <?php include('templates/footer.php'); ?>
-</body>
-</html>
-
-<style>
-  /* ============= GLOBAL LAYOUT ============= */
-  html, body {
-    font-family: "Roboto", sans-serif;
-    background: linear-gradient(180deg, #0b1830 0%, #07121a 100%);
-    color: #e5e7eb;
-  }
-
-  body {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .container {
-    flex: 1 0 auto;
-    padding: 30px 16px 24px;
-  }
-
-  /* ============= PAGE TITLE BAR ============= */
-
-  .ticket-title {
-    margin-top: 18px;
-    margin-bottom: 8px;
-    font-weight: 600;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: #facc15;
-    text-align: center;
-    font-size: 1rem;
-    position: relative;
-  }
-
-  .ticket-title::after {
-    content: "";
-    display: block;
-    margin: 10px auto 0;
-    width: 110px;
-    height: 2px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, transparent, #facc15, transparent);
-  }
-
-  /* ============= PROMPT CARD (TOP) ============= */
-  /* ===== PROMPT CARD BASE (normal, inside layout) ===== */
-  .prompt-card {
-    max-width: 100% ;
-    margin: 10px auto 24px;
-    transition: all 0.25s ease;
-  }
-
-  /* the card itself (keep your existing styling if you already have) */
-  .prompt-card .card {
-    transition: all 0.25s ease;
-  }
-
-  /* ===== WHEN STUCK (full-width fixed header) ===== */
-  .prompt-card.is-stuck {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    margin: 0;
-    z-index: 1000;
-  }
-
-  /* make inner card fill the width when stuck */
-  .prompt-card.is-stuck .card {
-    max-width: 100%;
-    border-radius: 0 0 18px 18px;
-    margin: 0;
-  }
-  .prompt-card.is-stuck .prompt-description-text, .prompt-card.is-stuck .prompt-instruction, .prompt-card.is-stuck .prompt-section-title,.prompt-card.is-stuck h4{
-    display: none;
-    margin: 0 !important;
-  }
-  .prompt-card.is-stuck.container{
-    padding-top: 0 !important;
-  }
-  .prompt-card .card {
-    /* background: radial-gradient(circle at top left, #111827 0%, #020617 55%, #020617 100%); */
-    background: radial-gradient(circle at top left, #0052cc 0%, #1e90ff 100%);
-    border-radius: 18px;
-    border: 1px solid rgba(250, 204, 21, 0.25);
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
-    padding: 10px 20px 10px ;
-    text-align: left;
-    position: relative;
-  }
-
-  .prompt-card .card::before {
-    content: "STUDENT BRIEFING";
-    position: absolute;
-    top: 14px;
-    right: 20px;
-    font-size: 0.65rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: rgba(250, 204, 21, 0.7);
-  }
-
-  .prompt-card h4 {
-    margin-top: 2px;
-    margin-bottom: 10px;
-    font-size: 0.9rem;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: #facc15;
-    text-align: left;
-  }
-
-  .prompt-description-text {
-    color: #f9fafb;
-    font-size: 0.95rem;
-    line-height: 1.6;
-  }
-
-  /* Chips row */
-  .prompt-meta-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-    margin-bottom: 6px;
-    font-size: 0.78rem;
-    justify-content: center;
-  }
-
-  .prompt-chip {
-    padding: 5px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(250, 204, 21, 0.55);
-    background: rgba(133, 93, 14, 0.25);
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: #fefce8;
-  }
-
-  .prompt-chip-label {
-    color: #fde047;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: 0.68rem;
-  }
-
-  .prompt-chip-value {
-    font-weight: 600;
-    color: #ffffff;
-  }
-
-  /* Sections */
-  .prompt-sections {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 10px;
-  }
-
-  .prompt-section-title {
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: #fde047;
-    margin-bottom: 4px;
-  }
-
-  /* Segments timeline */
-  .prompt-segment-list {
-    list-style: none;
-    padding: 8px 10px;
-    margin: 0;
-    border-radius: 12px;
-    background: rgba(5, 11, 18, 0.95);
-    border: 1px solid rgba(250, 204, 21, 0.35);
-    max-height: 160px;
-    overflow-y: auto;
-  }
-
-  .prompt-segment-item {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 8px;
-    padding: 6px 4px;
-    font-size: 0.8rem;
-    color: #e5e7eb;
-    border-bottom: 1px dashed rgba(250, 204, 21, 0.2);
-  }
-
-  .prompt-segment-item:last-child {
-    border-bottom: none;
-  }
-
-  .prompt-segment-bullet {
-    width: 12px;
-    display: flex;
-    justify-content: center;
-    padding-top: 3px;
-  }
-
-  .prompt-segment-bullet::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    border: 1px solid #facc15;
-    background: #facc15;
-  }
-
-  .prompt-segment-body {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .prompt-segment-route {
-    color: #fef3c7;
-    font-weight: 600;
-  }
-
-  .prompt-segment-date {
-    color: #eab308;
-    font-size: 0.75rem;
-  }
-
-  /* Instruction box */
-  .prompt-instruction {
-    border-radius: 10px;
-    border: 1px dashed rgba(250, 204, 21, 0.7);
-    background: rgba(66, 54, 10, 0.32);
-    color: #fff7cc;
-    font-size: 0.8rem;
-    padding: 7px 10px;
-  }
-
-  .student-prompt-empty {
-    padding: 12px 6px;
-    color: #facc15 !important;
-    font-size: 0.9rem;
-  }
-  .is-stuck .prompt-segment-list{
-    display: flex;
-  }
-  /* ============= FLIGHT FORM CARD (ROUTE SELECTOR) ============= */
-
-  .bg-container {
-    max-width: 960px;
-    margin: 0 auto 24px;
-  }
-
-  .bg-container .card {
-    /* background: radial-gradient(circle at top right, #020617 0%, #020617 50%, #020617 100%); */
-    background: radial-gradient(circle at top left, #0052cc 0%, #1e90ff 100%);
-    border-radius: 18px;
-    border: 1px solid rgba(148, 163, 184, 0.4);
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7);
-    padding: 18px 20px 16px;
-    color: #e5e7eb;
-  }
-
-  /* Flight type tabs (radio group) */
-  .bg-container p {
-    display: flex;
-    justify-content: center;
-    gap: 18px;
-    margin-bottom: 10px;
-  }
-
-  .bg-container p label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.85rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #e5e7eb;
-    cursor: pointer;
-  }
-
-  .bg-container p input[type="radio"] + span::before {
-    content: "";
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
-    border: 2px solid rgba(148, 163, 184, 0.8);
-    margin-right: 2px;
-  }
-
-  .bg-container p input[type="radio"]:checked + span::before {
-    border-color: #facc15;
-    background: #facc15;
-  }
-
-  /* Inputs (origin/destination/dates) */
-  .bg-container .input-field label {
-    color: #9ca3af !important;
-  }
-
-  .bg-container .input-field input {
-    color: #e5e7eb;
-  }
-
-  .bg-container .input-field input::placeholder {
-    color: #6b7280;
-  }
-
-  .bg-container .material-icons.prefix {
-    color: #facc15;
-  }
-
-  /* ================== MULTI-CITY PANEL ================== */
-  #multiLegsWrap {
-    position: relative;
-    overflow: hidden;
-  }
-
-  /* subtle top glow line */
-  #multiLegsWrap::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    opacity: 0.8;
-    pointer-events: none;
-  }
-
-  /* header row: title + ADD FLIGHT button */
-  #multiLegsWrap > div:first-child {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px !important;
-    font-size: 0.78rem;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: #fefce8;
-  }
-
-  #multiLegsWrap > div:first-child > div:first-child {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  /* little pill in front of "Multi-city legs" */
-  #multiLegsWrap > div:first-child > div:first-child::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-    background: #facc15;
-    box-shadow: 0 0 10px rgba(250, 204, 21, 0.7);
-  }
-
-  /* ADD FLIGHT button inside panel */
-  #multiLegsWrap #addLegBtn.btn {
-    border-radius: 999px;
-    background: #facc15;
-    color: #111827;
-    font-weight: 600;
-    font-size: 0.75rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    padding: 0 14px;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.7);
-  }
-
-  #multiLegsWrap #addLegBtn.btn:hover {
-    background: #fde047;
-    transform: translateY(-1px);
-  }
-
-  /* ========== LEG ROWS ========== */
-  #multiLegsWrap .leg-row {
-    background: rgba(15, 23, 42, 0.85);
-    border-radius: 12px;
-    padding: 8px 10px;
-    border: 1px solid rgba(148, 163, 184, 0.45);
-    margin-bottom: 8px !important;
-    display: flex;
-    gap: 10px;
-    align-items: flex-end;
-    position: relative;
-  }
-
-  /* thin accent line on the left of each row */
-  #multiLegsWrap .leg-row::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 999px;
-    background: linear-gradient(to bottom, #facc15, transparent);
-  }
-
-  /* inputs inside leg rows */
-  #multiLegsWrap .leg-row .input-field label {
-    color: #cbd5f5 !important;
-  }
-
-  #multiLegsWrap .leg-row .input-field input {
-    color: #e5e7eb;
-  }
-
-  #multiLegsWrap .leg-row .input-field input::placeholder {
-    color: #6b7280;
-  }
-
-  /* remove-leg button */
-  #multiLegsWrap .leg-row .remove-leg {
-    border-radius: 999px;
-    border: 1px solid rgba(239, 68, 68, 0.7);
-    color: #fecaca;
-    min-width: 32px;
-    height: 32px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    background: rgba(24, 24, 27, 0.9);
-    transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
-  }
-
-  #multiLegsWrap .leg-row .remove-leg:hover {
-    background: #ef4444;
-    color: #111827;
-    box-shadow: 0 0 12px rgba(239, 68, 68, 0.7);
-    transform: translateY(-1px);
-  }
-
-  /* helper text under the legs */
-  #multiLegsWrap > div:last-child {
-    margin-top: 8px;
-    font-size: 0.78rem;
-    color: #e5e7eb;
-    opacity: 0.9;
-  }
-
-  /* ===== RESPONSIVE ADJUST FOR LEG ROWS (keep what you had, but refine) ===== */
-  @media (max-width: 992px) {
-    #multiLegsWrap .leg-row {
-      flex-wrap: wrap;
-    }
-
-    #multiLegsWrap .leg-row > div[style*="flex:1"],
-    #multiLegsWrap .leg-row > div[style*="width:180px"],
-    #multiLegsWrap .leg-row > div[style*="width:36px"] {
-      width: 100% !important;
-      flex: 1 1 100%;
-    }
-
-    #multiLegsWrap .leg-row > div[style*="width:36px"] {
-      display: flex;
-      justify-content: flex-end;
-    }
-    .is-stuck .prompt-segment-list{
-    display: block;
-  }
-  }
-
-  @media (max-width: 600px) {
-    #multiLegsWrap {
-      padding: 10px 10px 8px;
-    }
-
-    #multiLegsWrap .leg-row {
-      padding: 8px;
-    }
-    
-  }
-
-
-  /* ============= PASSENGER TICKET CARDS ============= */
-
-  #ticketContainer {
-    max-width: 960px;
-    margin: 0 auto;
-  }
-
-  .ticket-card {
-    /* background: linear-gradient(135deg, #020617 0%, #020617 65%, #111827 100%); */
-    background: radial-gradient(circle at top left, #0052cc 0%, #1e90ff 100%);
-    border-radius: 18px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
-    padding: 18px 18px 16px;
-    margin-bottom: 16px;
-    position: relative;
-    border-left: 4px solid #facc15;
-    border-top: 1px solid rgba(148, 163, 184, 0.4);
-    border-right: 1px solid rgba(15, 23, 42, 0.8);
-    border-bottom: 1px solid rgba(15, 23, 42, 0.8);
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
-  }
-
-  .ticket-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 22px 55px rgba(0, 0, 0, 0.9);
-    z-index: 999 !important;
-  }
-
-  .counter {
-    font-weight: 600;
-    font-size: 0.95rem;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: #facc15;
-    margin-bottom: 8px;
-  }
-
-  .ticket-card label,
-  .field-title {
-    font-weight: 500;
-    color: #cbd5f5;
-  }
-
-  /* Remove button */
-  .remove-btn {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    background: transparent;
-    border: none;
-    color: #f97373;
-    cursor: pointer;
-    font-weight: bold;
-    font-size: 18px;
-  }
-
-  /* Inputs inside ticket cards */
-  .ticket-card .input-field input {
-    color: #e5e7eb;
-  }
-
-  .ticket-card .input-field input::placeholder {
-    color: #6b7280;
-  }
-
-  /* Gender / PWD custom controls */
-  .custom-radio-inline,
-  .custom-checkbox-inline {
-    display: inline-flex;
-    align-items: center;
-    margin-right: 15px;
-    position: relative;
-    cursor: pointer;
-    color: #e5e7eb;
-    user-select: none;
-    font-weight: 400;
-    font-size: 0.85rem;
-  }
-
-  .custom-radio-inline input,
-  .custom-checkbox-inline input {
-    position: absolute;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .checkmark {
-    height: 18px;
-    width: 18px;
-    background-color: transparent;
-    border: 2px solid #9ca3af;
-    margin-right: 6px;
-    display: inline-block;
-    vertical-align: middle;
-    border-radius: 50%;
-  }
-
-  .custom-checkbox-inline .checkmark {
-    border-radius: 4px;
-  }
-
-  .custom-radio-inline input:checked ~ .checkmark,
-  .custom-checkbox-inline input:checked ~ .checkmark {
-    background-color: #facc15 !important;
-    border-color: #facc15 !important;
-  }
-
-  .pwd-group {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .pwd-group .impairment-field {
-    flex: 1;
-    min-width: 120px;
-    padding: 4px 6px;
-    border: 1px solid #4b5563;
-    border-radius: 6px;
-    background: rgba(15, 23, 42, 0.8);
-    color: #e5e7eb;
-  }
-
-  /* ============= ADD PASSENGER BUTTON + PRIMARY CTA ============= */
-
-  .add-btn {
-    display: flex;
-    justify-content: center;
-    margin-top: 20px;
-  }
-
-  .btn-floating {
-    width: 54px;
-    height: 54px;
-    border-radius: 50%;
-    font-size: 2rem;
-    background-color: #facc15;
-    color: #111827;
-    border: none;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.6);
-    transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.2s ease;
-  }
-
-  .btn-floating:hover {
-    transform: translateY(-2px) scale(1.05);
-    background-color: #fde047;
-    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.8);
-  }
-
-  .form-actions {
-    margin-top: 30px;
-    display: flex;
-    justify-content: flex-end;
-    max-width: 960px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-
-  .form-actions .btn {
-    border-radius: 999px;
-    font-weight: 600;
-    font-size: 0.95rem;
-    height: 44px;
-    background-color: #facc15;
-    color: #111827;
-    padding: 0 26px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7);
-    transition: all 0.18s ease-in-out;
-  }
-
-  .form-actions .btn:hover {
-    background-color: #fde047;
-    transform: translateY(-1px);
-  }
-
-  /* ============= MODALS (SUMMARY + SEAT PICKER) ============= */
-
-  .modal {
-    background: transparent;
-  }
-
-  .modal .modal-content {
-    background: radial-gradient(circle at top, #020617 0%, #020617 40%, #020617 100%);
-    border-radius: 18px 18px 0 0;
-    border-bottom: 1px solid rgba(30, 64, 175, 0.4);
-    color: #e5e7eb;
-  }
-
-  .modal .modal-content h4,
-  .modal .modal-content h5 {
-    color: #facc15;
-  }
-
-  .modal .modal-footer {
-    background: #020617;
-    border-radius: 0 0 18px 18px;
-    border-top: 1px solid rgba(30, 64, 175, 0.4);
-  }
-
-  .modal .modal-footer .btn {
-    border-radius: 999px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    font-size: 0.8rem;
-  }
-
-  .modal .modal-footer .btn.green {
-    background-color: #22c55e;
-  }
-
-  .modal .modal-footer .btn.red {
-    background-color: #ef4444;
-  }
-
-  /* ============= SEAT PICKER ============= */
-
-  .seat-map {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 16px;
-    max-width: 960px;
-    margin: 0 auto;
-    background: radial-gradient(circle at top, #020617 0%, #020617 60%, #020617 100%);
-    border-radius: 16px;
-    border: 1px solid rgba(55, 65, 81, 0.8);
-  }
-
-  .seat-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    justify-content: center;
-  }
-
-  .row-label {
-    width: 44px;
-    min-width: 44px;
-    text-align: center;
-    font-weight: 600;
-    color: #9ca3af;
-  }
-
-  .seat {
-    width: 44px;
-    height: 44px;
-    border-radius: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    user-select: none;
-    border: 1px solid rgba(15, 23, 42, 0.9);
-    transition: transform .08s ease, box-shadow .12s ease, background 0.08s ease;
-    font-weight: 600;
-    color: #0f172a;
-  }
-
-  /* Cabin background tints */
-  .seat.first    { background-color: #e3f2fd; }
-  .seat.business { background-color: #fff3e0; }
-  .seat.premium  { background-color: #ede7f6; }
-  .seat.economy  { background-color: #e8f5e9; }
-
-  .seat:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
-  }
-
-  .seat.selected {
-    color: white;
-  }
-
-  /* Selected seat colors per cabin */
-  .seat.first.selected    { background-color: #1e88e5; }
-  .seat.business.selected { background-color: #fb8c00; }
-  .seat.premium.selected  { background-color: #7e57c2; }
-  .seat.economy.selected  { background-color: #22c55e; }
-
-  .seat.disabled {
-    background: #111827;
-    color: #6b7280;
-    cursor: not-allowed;
-    transform: none;
-    box-shadow: none;
-  }
-
-  .aisle {
-    width: 28px;
-    min-width: 28px;
-  }
-
-  /* Legenda / legend */
-  .legend {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-    margin: 8px 16px 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    color: #d1d5db;
-    font-size: 0.8rem;
-  }
-
-  .legend .box {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
-    border: 1px solid rgba(15, 23, 42, 0.9);
-    display: inline-block;
-    vertical-align: middle;
-    margin-right: 6px;
-  }
-
-  .legend .box.selected { background: #facc15; border-color: #facc15; }
-  .legend .box.disabled { background: #111827; color: #9ca3af; border-color: #4b5563; }
-
-  .selection-summary {
-    margin-top: 8px;
-    max-width: 960px;
-    margin-left: auto;
-    margin-right: auto;
-    padding: 0 16px 12px;
-  }
-
-  /* Cabin headers */
-  .cabin-header {
-    margin-top: 10px;
-    margin-bottom: 4px;
-    text-align: left;
-    max-width: 960px;
-    margin-left: auto;
-    margin-right: auto;
-    padding: 0 18px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .cabin-header h6 {
-    margin: 0;
-    font-weight: 600;
-  }
-
-  .cabin-header .line {
-    flex: 1;
-    height: 1px;
-    background: rgba(55, 65, 81, 0.9);
-  }
-
-  .cabin-header.first h6    { color: #1e88e5; }
-  .cabin-header.business h6 { color: #fb8c00; }
-  .cabin-header.premium h6  { color: #a855f7; }
-  .cabin-header.economy h6  { color: #22c55e; }
-
-  /* ============= DATEPICKER / DROPDOWN FIXES ============= */
-
-  .datepicker-date-display {
-    display: none !important;
-  }
-  select.datepicker-select {
-    display: none !important;
-  }
-  input.select-dropdown {
-    width: 100% !important;
-  }
-  .datepicker-modal{
-    max-width: 350px !important;
-  }
-  /* ============= RESPONSIVE ============= */
-
-  @media (max-width: 600px) {
-    .container {
-      padding-top: 18px;
-    }
-
-    .bg-container .row .col.s4,
-    .bg-container .row .col.s6,
-    .bg-container .row .col.md3 {
-      width: 100%;
-    }
-
-    .bg-container p {
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .pwd-group {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-
-    .form-actions {
-      justify-content: center;
-    }
-
-    .form-actions .btn {
-      width: 100%;
-    }
-
-    .seat {
-      width: 36px;
-      height: 36px;
-      border-radius: 6px;
-    }
-    .row-label {
-      width: 36px;
-      min-width: 36px;
-      font-size: 0.9rem;
-    }
-
-    .prompt-card .card::before {
-      position: static;
-      display: inline-block;
-      margin-bottom: 4px;
-    }
-  }
-  /* ================== LAYOUT GRID FOR PROMPT ================== */
-  @media (max-width: 992px) {
-    .prompt-layout {
-      grid-template-columns: 1fr;
-    }
-
-    .prompt-card .card {
-      padding: 12px 14px 10px;
-    }
-
-    .prompt-segment-list {
-      max-height: 220px;
-    }
-  }
-
-  /* ================== GENERIC CONTAINER WIDTHS ================== */
-  /* .container {
-    max-width: 1200px;
-    margin-left: auto;
-    margin-right: auto;
-  } */
-  [type="radio"]:checked+span:after, [type="radio"].with-gap:checked+span:after{
-    background-color: transparent !important;
-    border: none !important;
-  }
-  /* ================== MAKE FORMS STACK BETTER ================== */
-  @media (max-width: 992px) {
-    .bg-container .row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .bg-container .row > [class*="col"] {
-      flex: 1 1 100%;
-      max-width: 100%;
-    }
-
-    /* Multi-city legs: stack fields instead of one long row */
-    .leg-row {
-      flex-wrap: wrap;
-    }
-
-    .leg-row > div[style*="flex:1"],
-    .leg-row > div[style*="width:180px"],
-    .leg-row > div[style*="width:36px"] {
-      width: 100% !important;
-      flex: 1 1 100%;
-    }
-
-    .leg-row > div[style*="width:36px"] {
-      text-align: right;
-    }
-  }
-
-  /* ================== SEAT MAP: SCROLLABLE ON MOBILE ================== */
-  .seat-map-wrapper {
-    max-width: 100%;
-    overflow-x: auto;
-    padding-bottom: 8px;
-  }
-
-  .seat-map {
-    min-width: 560px; /* keeps columns readable but allows horizontal scroll */
-  }
-
-  /* slightly smaller seats on tablets too */
-  @media (max-width: 992px) {
-    .seat {
-      width: 38px;
-      height: 38px;
-    }
-
-    .row-label {
-      width: 38px;
-      min-width: 38px;
-    }
-    .prompt-segment-list {
-          max-height: 128px;
-      }
-  }
-
-  /* keep your 600px overrides, but add a bit more for really small screens */
-  @media (max-width: 600px) {
-    .ticket-card {
-      padding: 14px 12px 12px;
-    }
-
-    .ticket-card .row .col.s6 {
-      width: 100%;
-    }
-
-    .pwd-group {
-      gap: 6px;
-    }
-
-    .seat-map {
-      min-width: 520px;
-    }
-  }
-
-
-  /* ================== TICKET + ACTIONS ON SMALL DEVICES ================== */
-  @media (max-width: 768px) {
-    #ticketContainer {
-      padding: 0 8px;
-    }
-
-    .ticket-card .row .col.s6,
-    .ticket-card .row .col.s2 {
-      width: 100%;
-    }
-
-    .add-btn {
-      margin-top: 16px;
-    }
-
-    .form-actions {
-      margin-top: 20px;
-      padding: 0 8px;
-      justify-content: center;
-    }
-
-    .form-actions .btn {
-      width: 100%;
-    }
-  }
-</style>

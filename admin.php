@@ -1,39 +1,32 @@
 <?php
 // admin.php — dashboard + profile modal
 
-if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+require_once __DIR__ . '/includes/auth.php';
+require_auth('admin');
 
-// include header (shows nav + admin modal).
-include('templates/header_admin.php');
-
-// Quick signed-in check
-$isLoggedIn = !empty($_SESSION['acc_id']);
-if (!$isLoggedIn) {
-    echo '<div class="page-wrap" style="padding:28px;max-width:900px;margin:40px auto;">';
-    echo '<div style="background:#fff;padding:20px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.04);text-align:center;">';
-    echo '<h2 style="margin:0 0 8px;font-size:20px;">You are not signed in</h2>';
-    echo '<p style="color:#666;margin:0 0 16px;">Please log in to access quizzes and admin features.</p>';
-    echo '</div></div>';
-    include('templates/footer.php');
-    exit;
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
 }
 
-$DB = [
-    'host' => 'localhost',
-    'user' => 'root',
-    'pass' => '',
-    'name' => 'airlines'
-];
+// include header (shows nav + admin modal).
 
-$conn = new mysqli($DB['host'], $DB['user'], $DB['pass'], $DB['name']);
-if ($conn->connect_errno) {
-    $dbError = 'DB connection error: ' . $conn->connect_error;
-    $quizzes = []; $quizStats = []; $totalStudents = $totalCreated = $teacherStudents = 0;
-} else {
-    $dbError = '';
-    $quizzes = [];
-    $quizStats = [];
-    $totalStudents = $totalCreated = $teacherStudents = 0;
+// Auth handled by require_auth() above.
+
+require_once __DIR__ . '/config/db_connect.php';
+// Soft-connect: a down MySQL should surface via $dbError below (the
+// dashboard already renders a degraded view), not hard-die the page.
+// $conn keeps its legacy meaning: the shared singleton handle, or null
+// when the DB is unreachable.
+$dbError = '';
+$conn = db_try_connect($dbError);
+$quizzes = [];
+$quizStats = [];
+$totalStudents = $totalCreated = $teacherStudents = 0;
+
+$isAdminSignedIn = !empty($_SESSION['acc_id']) && in_array(auth_role(), ['admin', 'super_admin'], true);
+$myAcc = (string)($_SESSION['acc_id'] ?? '');
+
+if ($conn) {
 
     // Helpers
     $detect_columns = function(string $table) use ($conn) : array {
@@ -49,7 +42,7 @@ if ($conn->connect_errno) {
         return "`" . str_replace("`", "``", $col) . "`";
     };
 
-    $isAdminSignedIn = !empty($_SESSION['acc_id']) && !empty($_SESSION['acc_role']) && $_SESSION['acc_role'] === 'admin';
+    $isAdminSignedIn = !empty($_SESSION['acc_id']) && in_array(auth_role(), ['admin', 'super_admin'], true);
     $myAcc = (string)($_SESSION['acc_id'] ?? '');
 
     // Load basic lists & counts used in all cases
@@ -287,7 +280,110 @@ if (!empty($_SESSION['acc_id']) && (empty($_SESSION['acc_avatar']) || (!preg_mat
         } // foreach candidateTables
     } // if $conn
 }
+// ------------------ Profile update (POST) ------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['profile_update'])) {
+    $profileError = '';
+    $postedToken = (string)($_POST['csrf_token'] ?? '');
+    if (!hash_equals((string)$_SESSION['csrf_token'], $postedToken)) {
+        $profileError = 'Security check failed. Please refresh and try again.';
+    }
 
+    $newName = trim((string)($_POST['display_name'] ?? ''));
+    if ($profileError === '' && $newName === '') {
+        $profileError = 'Display name is required.';
+    } elseif ($profileError === '' && strlen($newName) > 150) {
+        $profileError = 'Display name is too long.';
+    }
+
+    $newAvatar = null; // null = keep existing avatar
+    if ($profileError === '' && !empty($_FILES['avatar']) && isset($_FILES['avatar']['error']) && $_FILES['avatar']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $file = $_FILES['avatar'];
+        $allowedMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+        if ($file['error'] !== UPLOAD_ERR_OK) {
+            $profileError = 'Avatar upload failed (error code ' . (int)$file['error'] . ').';
+        } elseif ((int)$file['size'] > 2 * 1024 * 1024) {
+            $profileError = 'Avatar is too large. Maximum size is 2 MB.';
+        } else {
+            $info = @getimagesize($file['tmp_name']);
+            $mime = $info && !empty($info['mime']) ? $info['mime'] : '';
+            if (!isset($allowedMimes[$mime])) {
+                $profileError = 'Please upload a valid JPG, PNG, GIF, or WEBP image.';
+            } else {
+                $avatarDir = __DIR__ . '/uploads/avatars';
+                if (!is_dir($avatarDir)) @mkdir($avatarDir, 0755, true);
+                $filename = uniqid('avatar_', true) . '.' . $allowedMimes[$mime];
+                if (@move_uploaded_file($file['tmp_name'], $avatarDir . '/' . $filename)) {
+                    @chmod($avatarDir . '/' . $filename, 0644);
+                    $newAvatar = 'uploads/avatars/' . $filename;
+                } else {
+                    $profileError = 'Could not save the uploaded avatar.';
+                }
+            }
+        }
+    }
+
+    if ($profileError === '' && !$conn) {
+        $profileError = 'Database is unavailable. Please try again later.';
+    }
+
+    if ($profileError === '') {
+        $accId = (string)($_SESSION['acc_id'] ?? '');
+        $adminCols = $detect_columns('admins');
+        $hasAccId = in_array('acc_id', $adminCols, true);
+        $hasAvatar = in_array('avatar', $adminCols, true);
+        $oldSessionName = (string)($_SESSION['acc_name'] ?? '');
+        $upd = null;
+
+        if ($hasAccId && $hasAvatar && $newAvatar !== null) {
+            $upd = $conn->prepare("UPDATE `admins` SET `name` = ?, `avatar` = ? WHERE `acc_id` = ? LIMIT 1");
+            if ($upd) $upd->bind_param('sss', $newName, $newAvatar, $accId);
+        } elseif ($hasAccId) {
+            $upd = $conn->prepare("UPDATE `admins` SET `name` = ? WHERE `acc_id` = ? LIMIT 1");
+            if ($upd) $upd->bind_param('ss', $newName, $accId);
+        } elseif ($hasAvatar && $newAvatar !== null) {
+            $upd = $conn->prepare("UPDATE `admins` SET `name` = ?, `avatar` = ? WHERE `name` = ? LIMIT 1");
+            if ($upd) $upd->bind_param('sss', $newName, $newAvatar, $oldSessionName);
+        } else {
+            $upd = $conn->prepare("UPDATE `admins` SET `name` = ? WHERE `name` = ? LIMIT 1");
+            if ($upd) $upd->bind_param('ss', $newName, $oldSessionName);
+        }
+
+        if (!$upd) {
+            $profileError = 'Could not prepare the profile update.';
+        } elseif (!$upd->execute()) {
+            $profileError = 'Could not update your profile.';
+        }
+        if ($upd) $upd->close();
+
+        // Best-effort sync of display name into accounts when a row exists
+        if ($profileError === '' && $conn) {
+            $accCols = $detect_columns('accounts');
+            if (in_array('acc_id', $accCols, true) && in_array('acc_name', $accCols, true)) {
+                if ($accUpd = $conn->prepare("UPDATE `accounts` SET `acc_name` = ? WHERE `acc_id` = ? LIMIT 1")) {
+                    $accUpd->bind_param('ss', $newName, $accId);
+                    $accUpd->execute();
+                    $accUpd->close();
+                }
+            }
+        }
+
+        if ($profileError === '') {
+            $_SESSION['acc_name'] = $newName;
+            if ($newAvatar !== null) $_SESSION['acc_avatar'] = $newAvatar;
+            $_SESSION['admin_profile_success'] = 'Profile updated successfully.';
+            header('Location: admin.php');
+            exit;
+        }
+    }
+
+    $_SESSION['admin_profile_error'] = $profileError;
+    header('Location: admin.php');
+    exit;
+}
+
+$profileSuccess = $_SESSION['admin_profile_success'] ?? null;
+$profileError   = $_SESSION['admin_profile_error'] ?? null;
+unset($_SESSION['admin_profile_success'], $_SESSION['admin_profile_error']);
 
 $displayName  = $_SESSION['acc_name']  ?? ($_SESSION['acc_username'] ?? 'Admin');
 $displayId    = $_SESSION['acc_id']    ?? '';
@@ -299,616 +395,850 @@ $avatarUrl = $resolve_avatar_url($rawAvatar);
 
 
 ?>
-<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin — Your Quizzes</title>
-<link rel="stylesheet" href="css/admin.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/glider-js@1/glider.min.css"/>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<?php $page_title = 'Admin Dashboard — TOURS'; include('templates/header.php'); ?>
+
 <style>
-/* ===== GLOBAL DARK THEME ===== */
-body{
-  background:#050816;
-  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  color:#e6f1ff;
+/* ============================================================
+   Admin dashboard — extends shared css/app.css tokens
+   ============================================================ */
+.admin-page {
+  flex: 1 0 auto;
+  padding: 34px 0 70px;
 }
-.page-wrap{
-  padding:24px 28px 40px;
-  max-width:1300px;
-  margin:0 auto;
-}
-
-/* small profile header bar */
-.profile-strip{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  margin-bottom:18px;
-  padding:10px 14px;
-  border-radius:999px;
-  background:#0b1020;
-  box-shadow:0 10px 30px rgba(0,0,0,0.7);
-}
-.profile-strip-left{
-  display:flex;
-  align-items:center;
-  gap:10px;
-}
-.profile-strip-avatar{
-  width:40px;
-  height:40px;
-  border-radius:50%;
-  object-fit:cover;
-}
-.profile-strip-name{
-  font-weight:600;
-  font-size:14px;
-  color:#ffffff;
-}
-.profile-strip-meta{
-  font-size:11px;
-  color:#7c8fb6;
-}
-.profile-strip-meta span+span::before{
-  content:"•";
-  margin:0 4px;
-}
-.profile-strip-btn{
-  border:none;
-  border-radius:999px;
-  padding:8px 16px;
-  font-size:12px;
-  font-weight:600;
-  text-transform:uppercase;
-  background:linear-gradient(135deg,#1e88ff,#1565c0);
-  color:#fff;
-  cursor:pointer;
-  box-shadow:0 10px 28px rgba(30,136,255,0.7);
-  display:inline-flex;
-  align-items:center;
-  gap:6px;
+.admin-page .section-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brand-2);
 }
 
-/* main layout */
-.admin-layout{
-  display:grid;
-  grid-template-columns:220px minmax(0,1.1fr) 360px;
-  gap:18px;
-  align-items:flex-start;
+/* ---------- Page header ---------- */
+.admin-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.admin-head h1 {
+  font-size: clamp(1.9rem, 3.4vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 4px 0 8px;
+}
+.admin-head p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 620px;
+  font-size: 0.94rem;
+}
+.admin-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.admin-head-actions .btn,
+.admin-head-actions .btn-primary,
+.admin-head-actions .btn-ghost {
+  min-height: 42px;
+  padding: 10px 16px;
+  font-size: 0.84rem;
 }
 
-/* left column pills */
-.pill-btn{
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:8px;
-  margin-bottom:14px;
-  padding:12px 22px;
-  border-radius:999px;
-  background:linear-gradient(135deg,#1e88ff,#1565c0);
-  color:#fff;
-  font-weight:600;
-  text-decoration:none;
-  text-transform:uppercase;
-  letter-spacing:.03em;
-  font-size:13px;
-  box-shadow:0 12px 26px rgba(30,136,255,0.8);
-  transition:transform .14s ease, box-shadow .14s ease, background .14s ease;
+/* ---------- Profile strip ---------- */
+.profile-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  margin-bottom: 22px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, rgba(15, 44, 89, 0.55), rgba(11, 17, 36, 0.96));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
-.pill-btn:hover{
-  transform:translateY(-2px);
-  box-shadow:0 16px 32px rgba(30,136,255,0.9);
+.profile-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
 }
-
-/* quiz list center */
-.quiz-list{
-  display:flex;
-  flex-direction:column;
-  gap:10px;
+.profile-strip-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 1px solid rgba(43, 123, 187, 0.35);
+  background: var(--surface-2);
+  flex-shrink: 0;
 }
-.frame-card{
-  border-radius:18px;
-  padding:16px 18px;
-  background:#0b1020;
-  box-shadow:0 18px 55px rgba(0,0,0,0.95);
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  transition:transform .18s ease, box-shadow .18s ease, background .18s ease;
+.profile-strip-name {
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: #fff;
 }
-.frame-card:hover{
-  transform:translateY(-3px);
-  background:#0f1528;
-  box-shadow:0 24px 70px rgba(0,0,0,1);
+.profile-strip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.78rem;
 }
-.quiz-main{
-  flex:1;
-  display:flex;
-  gap:14px;
-  align-items:center;
+.profile-strip-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
-.quiz-title{
-  font-weight:700;
-  font-size:15px;
-  color:#ffffff;
+.profile-strip-meta span + span::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  margin-right: 7px;
 }
-.quiz-dead{
-  color:#7c8fb6;
-  font-size:12px;
-  margin-top:2px;
+.profile-strip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 11px;
+  border: 1px solid rgba(43, 123, 187, 0.32);
+  background: rgba(43, 123, 187, 0.09);
+  color: #BFE0F5;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
-.quiz-code-chip{
-  width:52px;
-  height:52px;
-  border-radius:16px;
-  background:#111b3a;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  font-weight:800;
-  font-size:11px;
-  color:#4ba4ff;
-  text-align:center;
-  line-height:1.1;
-}
-.quiz-code-chip span.code-main{
-  font-size:14px;
+.profile-strip-btn:hover {
+  background: rgba(43, 123, 187, 0.18);
+  border-color: rgba(43, 123, 187, 0.55);
+  color: #fff;
 }
 
-.quiz-actions{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  margin-left:12px;
+/* ---------- Layout ---------- */
+.admin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 22px;
+  align-items: start;
 }
-.open-btn{
-  font-size:12px;
-  font-weight:600;
-  padding:10px 18px;
-  border-radius:999px;
-  text-decoration:none;
-  background:linear-gradient(135deg,#1e88ff,#1565c0);
-  color:#fff;
-  box-shadow:0 10px 26px rgba(30,136,255,0.7);
-  display:inline-flex;
-  align-items:center;
-  gap:6px;
+.admin-main,
+.admin-side {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
 }
-.edit-circle{
-  width:36px;
-  height:36px;
-  border-radius:50%;
-  background:#111b3a;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  color:#9bb6ff;
-  box-shadow:0 10px 26px rgba(0,0,0,0.8);
+.admin-main > *,
+.admin-side > * {
+  min-width: 0;
 }
 
-/* right column */
-.right-top-row{
-  display:flex;
-  justify-content:flex-end;
-  margin-bottom:12px;
+/* ---------- Panel / card headers ---------- */
+.panel-card {
+  padding: 24px;
 }
-.edit-students-btn{
-  text-decoration:none;
-  padding:10px 20px;
-  border-radius:999px;
-  text-transform:uppercase;
-  font-size:12px;
-  font-weight:600;
-  background:linear-gradient(135deg,#1e88ff,#1565c0);
-  color:#fff;
-  box-shadow:0 12px 28px rgba(30,136,255,0.8);
-  display:inline-flex;
-  align-items:center;
-  gap:6px;
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
-.summary-card{
-  background:#0b1020;
-  border-radius:18px;
-  padding:14px 16px 18px;
-  box-shadow:0 16px 45px rgba(0,0,0,0.95);
+.panel-head h2 {
+  margin: 0 0 3px;
+  font-size: 1.08rem;
+  font-weight: 700;
 }
-.summary-card-header{
-  font-weight:700;
-  margin-bottom:8px;
-  color:#ffffff;
+.panel-head .sub {
+  color: var(--muted);
+  font-size: 0.82rem;
 }
-.summary-metrics{
-  display:flex;
-  gap:16px;
-  align-items:center;
-  margin-bottom:10px;
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.summary-metrics small{
-  font-size:11px;
-  color:#7c8fb6;
+.count-pill strong { color: var(--brand-2); }
+
+/* ---------- Quiz list ---------- */
+.quiz-list { display: grid; gap: 12px; }
+.frame-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid var(--border);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
-.summary-metrics span.value{
-  font-size:18px;
-  font-weight:700;
-  color:#ffffff;
+.frame-card:hover {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+.frame-card[data-id] { cursor: pointer; }
+.quiz-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+.quiz-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--grad-soft);
+  border: 1px solid rgba(43, 123, 187, 0.28);
+  color: var(--brand-2);
+}
+.quiz-icon .material-icons { font-size: 21px; }
+.quiz-info { min-width: 0; }
+.quiz-title {
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: #fff;
+  margin-bottom: 5px;
+  overflow-wrap: anywhere;
+}
+.quiz-dead {
+  color: var(--muted);
+  font-size: 0.78rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.quiz-code-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(43, 123, 187, 0.12);
+  border: 1px solid rgba(43, 123, 187, 0.26);
+  color: #BFE0F5;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.quiz-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(43, 123, 187, 0.32);
+  background: rgba(43, 123, 187, 0.1);
+  color: #BFE0F5 !important;
+  font-size: 0.78rem;
+  font-weight: 700;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.open-btn:hover {
+  background: rgba(43, 123, 187, 0.2);
+  border-color: rgba(43, 123, 187, 0.55);
+  color: #fff !important;
 }
 
-/* pie chart */
-.pie-canvas{
-  width:100% !important;
-  height:160px !important;
-  max-width:260px;
-  margin:0 auto;
+/* ---------- Empty / notice ---------- */
+.empty-card-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 34px 18px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.65;
 }
-.glider-contain{
-  position:relative;
-  margin-top:6px;
+.empty-card-text .material-icons {
+  font-size: 34px;
+  color: var(--brand-2);
+  opacity: 0.85;
 }
-.glider-prev,.glider-next{
-  position:absolute;
-  top:45%;
-  transform:translateY(-50%);
-  border:none;
-  background:transparent;
-  font-size:18px;
-  cursor:pointer;
-  padding:0 6px;
-  color:#7c8fb6;
-}
-.glider-prev{left:-6px;}
-.glider-next{right:-6px;}
-#dots{text-align:center;margin-top:8px;}
-.empty-card-text{
-  font-size:14px;
-  color:#7c8fb6;
+.empty-card-text .btn,
+.empty-card-text .btn-primary,
+.empty-card-text .btn-ghost {
+  margin-top: 6px;
 }
 
-@media(max-width:1024px){
-  .admin-layout{grid-template-columns:1fr;}
+/* ---------- Summary / stats ---------- */
+.summary-card { padding: 22px; }
+.summary-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-weight: 700;
+  font-size: 1rem;
+  color: #fff;
+}
+.summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.summary-metrics > div {
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+.summary-metrics small {
+  display: block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.35;
+  margin-bottom: 4px;
+}
+.summary-metrics .value {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.1;
 }
 
-/* ===== DARK PROFILE MODAL (with smooth transition) ===== */
-.profile-modal-overlay{
-  position:fixed;
-  inset:0;
-  background:rgba(0,0,0,0.65);
-  display:flex;                  /* always flex; visibility via opacity */
-  align-items:center;
-  justify-content:center;
-  z-index:9999;
-  opacity:0;
-  pointer-events:none;
-  transition:opacity .25s ease;
+/* ---------- Chart carousel ---------- */
+.glider-contain {
+  position: relative;
+  border-radius: 16px;
+  background: rgba(10, 22, 26, 0.72);
+  border: 1px solid var(--border);
+  padding: 14px 14px 10px;
 }
-.profile-modal-overlay.is-open{
-  opacity:1;
-  pointer-events:auto;
+.glider {
+  display: flex;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  transition: height 0.2s ease;
 }
-.profile-modal{
-  width:100%;
-  max-width:760px;
-  background:linear-gradient(135deg,#050816,#07152a);
-  border-radius:18px;
-  padding:22px 24px 20px;
-  color:#e6f1ff;
-  box-shadow:0 22px 70px rgba(0,0,0,0.8);
-  position:relative;
-  transform:translateY(12px) scale(.97);
-  opacity:0;
-  transition:transform .25s ease, opacity .25s ease;
+.slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 2px 8px;
+  text-align: center;
 }
-.profile-modal-overlay.is-open .profile-modal{
-  transform:translateY(0) scale(1);
-  opacity:1;
+.slide h6 {
+  margin: 4px 0 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.4;
 }
-.profile-modal h2{
-  margin:0 0 4px;
-  font-size:22px;
-  font-weight:700;
+.pie-wrap {
+  position: relative;
+  height: 190px;
+  margin: 0 auto 10px;
 }
-.profile-modal-header-line{
-  height:3px;
-  width:100%;
-  margin:4px 0 18px;
-  background:#1e88ff;
-  border-radius:999px;
+.pie-canvas { width: 100% !important; max-width: 100%; height: 190px !important; }
+.slide-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted);
+  font-size: 0.74rem;
 }
-.profile-modal-grid{
-  display:grid;
-  grid-template-columns:160px 1fr;
-  gap:18px;
+.slide-legend b { color: #fff; }
+.slide-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: 1px;
 }
-.profile-modal-avatar-wrap{
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  gap:10px;
+.carousel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
 }
-.profile-modal-avatar{
-  width:96px;
-  height:96px;
-  border-radius:50%;
-  object-fit:cover;
-  border:3px solid #1e88ff;
+.glider-prev,
+.glider-next {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
-.profile-modal-upload-btn{
-  border:none;
-  border-radius:999px;
-  padding:8px 18px;
-  font-size:13px;
-  font-weight:600;
-  cursor:pointer;
-  background:#1e88ff;
-  color:#fff;
-  box-shadow:0 14px 30px rgba(30,136,255,0.5);
+.glider-prev:hover,
+.glider-next:hover {
+  background: var(--surface-3);
+  color: #fff;
+  border-color: var(--border-strong);
 }
-.profile-modal-fields label{
-  font-size:12px;
-  color:#8eb4ff;
-  margin-bottom:2px;
-  display:block;
+.glider-prev .material-icons,
+.glider-next .material-icons { font-size: 19px; }
+#dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.profile-modal-fields input[type="text"],
-.profile-modal-fields input[type="password"]{
-  width:100%;
-  border:none;
-  border-bottom:1px solid #273a5c;
-  background:transparent;
-  color:#e6f1ff;
-  padding:4px 2px 6px;
-  font-size:14px;
-  outline:none;
+#dots button {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(43, 123, 187, 0.3);
+  cursor: pointer;
+  transition: width 0.18s ease, background 0.18s ease;
 }
-.profile-modal-fields input::placeholder{
-  color:#4b5f86;
+#dots button.dot-active {
+  width: 18px;
+  background: var(--brand-2);
 }
-.profile-modal-fields input:focus{
-  border-bottom-color:#1e88ff;
-}
-.profile-modal-row{
-  margin-bottom:14px;
-}
-.profile-modal-confirm{
-  margin-top:6px;
-  display:flex;
-  align-items:center;
-  gap:8px;
-  font-size:13px;
-  color:#a6c2ff;
-  cursor:pointer;
-}
-.profile-modal-confirm input[type="checkbox"]{
-  accent-color:#1e88ff;
-  transform:scale(1.1);
-}
-.profile-modal-footer{
-  margin-top:16px;
-  display:flex;
-  justify-content:flex-end;
-  gap:10px;
-}
-.profile-modal-close-btn{
-  border:none;
-  background:transparent;
-  color:#9eb4ff;
-  font-size:13px;
-  cursor:pointer;
-}
-.profile-modal-save-btn{
-  border:none;
-  border-radius:999px;
-  padding:10px 22px;
-  font-size:14px;
-  font-weight:600;
-  cursor:not-allowed;
-  background:#0b2a53;
-  color:#6f8bbf;
-  box-shadow:none;
-  transition:background .15s ease, box-shadow .15s ease, color .15s ease;
-}
-.profile-modal-save-enabled{
-  cursor:pointer !important;
-  background:#1e88ff !important;
-  color:#fff !important;
-  box-shadow:0 18px 40px rgba(30,136,255,0.6) !important;
-}
-.profile-modal-close-x{
-  position:absolute;
-  top:10px;
-  right:12px;
-  cursor:pointer;
-  font-size:18px;
-  color:#7f9bd0;
-}
+#dots:empty,
+.carousel-controls:has(#dots:empty) { display: none; }
 
-/* ===== QUIZ CARD COLOR FIX ===== */
-.frame-card{
-  background:#0b1020 !important;
-  color:#e6f1ff !important;
-  box-shadow:0 18px 55px rgba(0,0,0,0.9) !important;
+/* ---------- Quick links card ---------- */
+.quick-links { display: grid; gap: 8px; }
+.quick-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text) !important;
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
+.quick-link:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.quick-link .material-icons { font-size: 18px; color: var(--brand-2); }
+.quick-link.danger { color: #fca5a5 !important; }
+.quick-link.danger .material-icons { color: #fca5a5; }
 
-.quiz-title{
-  color:#ffffff !important;
+/* ---------- Profile modal ---------- */
+.profile-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(6, 12, 16, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
-
-.quiz-dead{
-  color:#8fa8d7 !important;
+.profile-modal-overlay.is-open { display: flex; }
+.profile-modal {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 26px 28px 24px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #0F1E3C, #0B1124);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  animation: modalPop 0.22s ease;
 }
-
-.quiz-code-chip{
-  background:#101b3d !important;
-  color:#4ba4ff !important;
+.profile-modal h2 {
+  font-size: 1.35rem;
+  margin: 0 0 4px;
+  color: #fff;
 }
-
-/* button matches UI */
-.open-btn{
-  background:linear-gradient(135deg,#1e88ff,#1565c0) !important;
-  box-shadow:0 12px 26px rgba(30,136,255,0.8) !important;
+.profile-modal-header-line {
+  height: 1px;
+  background: var(--border);
+  margin: 14px 0 18px;
 }
-
-/* remove leftover edit circle if any cached */
-.edit-circle{
-  display:none !important;
+.profile-modal-close-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
 }
-/* remove teal active/focus highlight on glider arrows */
-.glider-prev:focus,
-.glider-prev:active,
-.glider-next:focus,
-.glider-next:active {
+.profile-modal-close-x:hover { background: var(--surface-3); color: #fff; }
+.profile-modal-grid {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.profile-modal-avatar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.profile-modal-avatar {
+  width: 112px;
+  height: 112px;
+  border-radius: 18px;
+  object-fit: cover;
+  border: 1px solid rgba(43, 123, 187, 0.32);
+  background: var(--surface-2);
+}
+.profile-modal-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(43, 123, 187, 0.32);
+  background: rgba(43, 123, 187, 0.1);
+  color: #BFE0F5;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.profile-modal-upload-btn:hover { background: rgba(43, 123, 187, 0.2); border-color: rgba(43, 123, 187, 0.55); }
+.profile-modal-fields { display: grid; gap: 14px; }
+.profile-modal-row label {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px 2px;
+}
+.profile-modal-row input[type="text"] {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(11, 17, 36, 0.85);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
   outline: none;
-  background: transparent;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.profile-modal-row input[type="text"]:focus {
+  border-color: var(--brand-2);
+  box-shadow: 0 0 0 3px rgba(43, 123, 187, 0.14);
+}
+.profile-modal-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  cursor: pointer;
+  user-select: none;
+}
+.profile-modal-confirm input {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: var(--brand);
+  flex-shrink: 0;
+}
+.profile-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.profile-modal-close-btn,
+.profile-modal-save-btn {
+  min-height: 40px;
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, opacity 0.16s ease, color 0.16s ease;
+}
+.profile-modal-close-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-soft);
+}
+.profile-modal-close-btn:hover { background: var(--surface-3); color: #fff; }
+.profile-modal-save-btn {
+  border: 1px solid transparent;
+  background: var(--grad-cta);
+  color: #0A161A;
+  box-shadow: 0 12px 24px -12px rgba(255, 140, 0, 0.8);
+}
+.profile-modal-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
   box-shadow: none;
-  color: #7c8fb6; /* same as normal arrow color */
 }
 
+/* ---------- Responsive ---------- */
+@media (max-width: 980px) {
+  .admin-layout { grid-template-columns: 1fr; }
+  .admin-side { order: 2; }
+}
+@media (max-width: 640px) {
+  .admin-page { padding-top: 24px; }
+  .panel-card,
+  .summary-card { padding: 18px 16px; }
+  .profile-strip { padding: 16px; }
+  .frame-card { flex-direction: column; align-items: stretch; gap: 12px; }
+  .quiz-actions { justify-content: flex-end; }
+  .open-btn { width: 100%; justify-content: center; }
+  .profile-modal { padding: 22px 18px 20px; }
+  .profile-modal-grid { grid-template-columns: 1fr; }
+  .profile-modal-footer { flex-direction: column-reverse; }
+  .profile-modal-close-btn,
+  .profile-modal-save-btn { width: 100%; }
+}
 </style>
 
-
-</head>
-<body>
-<div class="page-wrap">
-
-  <!-- PROFILE STRIP WITH EDIT BUTTON -->
-  <div class="profile-strip">
-    <div class="profile-strip-left">
-      <img src="<?php echo htmlspecialchars($avatarUrl); ?>" class="profile-strip-avatar" alt="Avatar">
+<main class="admin-page">
+  <div class="container">
+    <div class="admin-head">
       <div>
-        <div class="profile-strip-name"><?php echo htmlspecialchars($displayName); ?></div>
-        <div class="profile-strip-meta">
-          <?php if ($displayEmail): ?><span><?php echo htmlspecialchars($displayEmail); ?></span><?php endif; ?>
-          <?php if ($displayId): ?><span><?php echo htmlspecialchars($displayId); ?></span><?php endif; ?>
-          <?php if ($displayRole): ?><span><?php echo htmlspecialchars(ucfirst($displayRole)); ?></span><?php endif; ?>
-        </div>
+        <span class="section-kicker"><i class="material-icons" style="font-size:15px;vertical-align:-2px;">space_dashboard</i> Instructor dashboard</span>
+        <h1>Quiz Dashboard</h1>
+        <p>Manage your practice quizzes, monitor submissions, and keep track of your students.</p>
       </div>
-    </div>
-    <button class="profile-strip-btn" id="openProfileModal">
-      <i class="material-icons" style="font-size:16px;">edit</i>
-      Edit Profile
-    </button>
-  </div>
-
-  <div class="admin-layout">
-    <!-- LEFT COLUMN -->
-    <div class="left-col">
-      <a class="pill-btn" href="quizmaker.php">
-        <i class="material-icons" style="font-size:18px;">add_circle_outline</i>
-        CREATE QUIZ
-      </a>
-      <a class="pill-btn" href="submissions.php">
-        <i class="material-icons" style="font-size:18px;">assignment</i>
-        VIEW SUBMISSIONS
-      </a>
-    </div>
-
-    <!-- CENTER COLUMN -->
-    <div>
-      <div class="quiz-list" id="quizzesContainer">
-        <?php if(!empty($dbError)): ?>
-          <div class="frame-card"><div class="empty-card-text">Notice: <?php echo htmlspecialchars($dbError); ?></div></div>
+      <div class="admin-head-actions">
+        <a class="btn-primary" href="quizmaker.php"><i class="material-icons">add_circle</i> Create Quiz</a>
+        <a class="btn-ghost" href="submissions.php"><i class="material-icons">assignment</i> Submissions</a>
+        <a class="btn-ghost" href="students.php"><i class="material-icons">group</i> Students</a>
+        <?php if (auth_role() === 'super_admin'): ?>
+          <a class="btn-ghost" href="super_admin.php"><i class="material-icons">admin_panel_settings</i> Super Admin</a>
         <?php endif; ?>
-
-        <?php if(empty($quizzes)): ?>
-          <div class="frame-card">
-            <div class="empty-card-text">
-              <?php echo $isAdminSignedIn ? 'You haven\'t created any quizzes yet.' : 'No quizzes found. Click CREATE QUIZ to add one.'; ?>
-            </div>
-          </div>
-        <?php else: foreach($quizzes as $q): ?>
-          <div class="frame-card" data-id="<?php echo (int)$q['id']; ?>">
-            <div class="quiz-main">
-              <div>
-                <div class="quiz-title"><?php echo htmlspecialchars($q['title']); ?></div>
-                <div class="quiz-dead">
-                  DEADLINE: <?php echo $q['deadline'] ? htmlspecialchars($q['deadline']) : '—'; ?>
-                </div>
-              </div>
-            </div>
-            <div class="quiz-actions">
-              <a class="open-btn" href="quiz_report.php?id=<?php echo (int)$q['id']; ?>">
-                <i class="material-icons" style="font-size:16px;">open_in_new</i>
-                Open
-              </a>
-              </a>
-            </div>
-          </div>
-        <?php endforeach; endif; ?>
       </div>
     </div>
 
-    <!-- RIGHT COLUMN -->
-    <div>
-      <div class="right-top-row">
-        <a href="Students.php" class="edit-students-btn">
-          <i class="material-icons" style="font-size:18px;">group</i>
-          EDIT STUDENTS
-        </a>
-      </div>
+    <?php if (!empty($profileSuccess)): ?>
+      <div class="notice notice-success" style="margin-bottom:18px;"><i class="material-icons" style="font-size:18px;vertical-align:-3px;">check_circle</i> Profile updated successfully.</div>
+    <?php endif; ?>
+    <?php if (!empty($profileError)): ?>
+      <div class="notice notice-error" style="margin-bottom:18px;"><i class="material-icons" style="font-size:18px;vertical-align:-3px;">error_outline</i> <?php echo htmlspecialchars($profileError); ?></div>
+    <?php endif; ?>
 
-      <div class="summary-card">
-        <div class="summary-card-header">Summary</div>
-        <div class="summary-metrics">
-          <div>
-            <small>Total students</small>
-            <span class="value"><?php echo (int)$totalStudents; ?></span>
-          </div>
-          <div>
-            <small>Quizzes you created</small>
-            <span class="value"><?php echo (int)$totalCreated; ?></span>
-          </div>
-          <div>
-            <small>Your assigned students</small>
-            <span class="value"><?php echo (int)$teacherStudents; ?></span>
+    <div class="profile-strip">
+      <div class="profile-strip-left">
+        <img src="<?php echo htmlspecialchars($avatarUrl); ?>" class="profile-strip-avatar" alt="Avatar">
+        <div>
+          <div class="profile-strip-name"><?php echo htmlspecialchars($displayName); ?></div>
+          <div class="profile-strip-meta">
+            <?php if ($displayEmail): ?><span><i class="material-icons" style="font-size:14px;">mail</i><?php echo htmlspecialchars($displayEmail); ?></span><?php endif; ?>
+            <?php if ($displayId): ?><span><i class="material-icons" style="font-size:14px;">badge</i><?php echo htmlspecialchars($displayId); ?></span><?php endif; ?>
+            <?php if ($displayRole): ?><span><i class="material-icons" style="font-size:14px;">shield</i><?php echo htmlspecialchars(ucfirst(str_replace('_', ' ', $displayRole))); ?></span><?php endif; ?>
           </div>
         </div>
+      </div>
+      <button type="button" class="profile-strip-btn" id="openProfileModal">
+        <i class="material-icons" style="font-size:16px;">edit</i>
+        Edit Profile
+      </button>
+    </div>
 
-        <div class="glider-contain">
-          <div class="glider" id="quizPieCarousel">
-            <?php if (empty($quizStats)): ?>
-              <div class="slide">
-                <div style="padding:14px;text-align:center;color:#666">
-                  No per-quiz stats available yet.
+    <div class="admin-layout">
+      <div class="admin-main">
+        <section class="card panel-card">
+          <div class="panel-head">
+            <div>
+              <h2>Your Quizzes</h2>
+              <div class="sub">Open a quiz to view its report and submissions.</div>
+            </div>
+            <span class="count-pill"><i class="material-icons" style="font-size:16px;color:var(--brand-2);">fact_check</i> Total: <strong><?php echo count($quizzes); ?></strong></span>
+          </div>
+
+          <div class="quiz-list" id="quizzesContainer">
+            <?php if (!empty($dbError)): ?>
+              <div class="frame-card"><div class="empty-card-text">Notice: <?php echo htmlspecialchars($dbError); ?></div></div>
+            <?php endif; ?>
+
+            <?php if (empty($quizzes)): ?>
+              <div class="frame-card">
+                <div class="empty-card-text">
+                  <i class="material-icons">inbox</i>
+                  <span><?php echo $isAdminSignedIn ? 'You haven\'t created any quizzes yet.' : 'No quizzes found. Click Create Quiz to add one.'; ?></span>
+                  <a class="btn-primary" href="quizmaker.php"><i class="material-icons">add_circle</i> Create your first quiz</a>
                 </div>
               </div>
-            <?php else: foreach ($quizStats as $qs): ?>
-              <div class="slide" style="padding:10px;text-align:center;">
-                <h6 style="margin:6px 0 8px;"><?php echo htmlspecialchars($qs['title']); ?></h6>
-                <canvas id="pie_<?php echo $qs['id']; ?>" class="pie-canvas"></canvas>
-                <div style="font-size:12px; margin-top:8px; color:#e6f1ff;">
-                  Submitted: <b><?php echo $qs['submitted']; ?></b> &nbsp;|&nbsp;
-                  Not Submitted: <b><?php echo $qs['not_submitted']; ?></b>
+            <?php else: foreach ($quizzes as $q): ?>
+              <div class="frame-card" data-id="<?php echo (int)$q['id']; ?>">
+                <div class="quiz-main">
+                  <span class="quiz-icon"><i class="material-icons">flight_takeoff</i></span>
+                  <div class="quiz-info">
+                    <div class="quiz-title"><?php echo htmlspecialchars($q['title']); ?></div>
+                    <div class="quiz-dead">
+                      <?php if (!empty($q['quiz_code'])): ?>
+                        <span class="quiz-code-chip"><?php echo htmlspecialchars($q['quiz_code']); ?></span>
+                      <?php endif; ?>
+                      <span>Deadline: <?php echo !empty($q['deadline']) ? htmlspecialchars($q['deadline']) : '—'; ?></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="quiz-actions">
+                  <a class="open-btn" href="quiz_report.php?id=<?php echo (int)$q['id']; ?>">
+                    <i class="material-icons" style="font-size:16px;">open_in_new</i>
+                    Open
+                  </a>
                 </div>
               </div>
             <?php endforeach; endif; ?>
           </div>
-
-          <button class="glider-prev" aria-label="Previous">«</button>
-          <button class="glider-next" aria-label="Next">»</button>
-          <div id="dots"></div>
-        </div>
+        </section>
       </div>
+
+      <aside class="admin-side">
+        <section class="card summary-card">
+          <div class="summary-card-header">
+            <span>Summary</span>
+            <span class="badge info">Live</span>
+          </div>
+          <div class="summary-metrics">
+            <div>
+              <small>Total students</small>
+              <span class="value"><?php echo (int)$totalStudents; ?></span>
+            </div>
+            <div>
+              <small>Quizzes created</small>
+              <span class="value"><?php echo (int)$totalCreated; ?></span>
+            </div>
+            <div>
+              <small>Assigned students</small>
+              <span class="value"><?php echo (int)$teacherStudents; ?></span>
+            </div>
+          </div>
+
+          <?php if (empty($quizStats)): ?>
+            <div class="glider-contain">
+              <div class="empty-card-text" style="padding:18px 8px; font-size:0.82rem;">
+                <i class="material-icons" style="font-size:26px;">pie_chart</i>
+                No per-quiz stats available yet.
+              </div>
+            </div>
+          <?php else: ?>
+            <div class="glider-contain">
+              <div class="glider" id="quizPieCarousel">
+                <?php foreach ($quizStats as $qs): ?>
+                  <div class="slide">
+                    <h6><?php echo htmlspecialchars($qs['title']); ?></h6>
+                    <div class="pie-wrap">
+                      <canvas id="pie_<?php echo (int)$qs['id']; ?>" class="pie-canvas"></canvas>
+                    </div>
+                    <div class="slide-legend">
+                      <span><span class="dot" style="background:#2B7BBB;"></span>Submitted: <b><?php echo (int)$qs['submitted']; ?></b></span>
+                      <span><span class="dot" style="background:rgba(148,163,184,0.45);"></span>Not submitted: <b><?php echo (int)$qs['not_submitted']; ?></b></span>
+                    </div>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+              <div class="carousel-controls">
+                <button type="button" class="glider-prev" aria-label="Previous chart"><i class="material-icons">chevron_left</i></button>
+                <div id="dots"></div>
+                <button type="button" class="glider-next" aria-label="Next chart"><i class="material-icons">chevron_right</i></button>
+              </div>
+            </div>
+          <?php endif; ?>
+        </section>
+
+        <section class="card panel-card" style="padding:20px;">
+          <div class="panel-head" style="margin-bottom:12px;">
+            <div>
+              <h2 style="font-size:0.98rem;">Quick Links</h2>
+            </div>
+          </div>
+          <div class="quick-links">
+            <a class="quick-link" href="quizmaker.php"><i class="material-icons">add_circle_outline</i> Create a new quiz</a>
+            <a class="quick-link" href="submissions.php"><i class="material-icons">assignment</i> View all submissions</a>
+            <a class="quick-link" href="students.php"><i class="material-icons">group</i> Manage students</a>
+            <a class="quick-link danger" href="logout.php"><i class="material-icons">logout</i> Log out</a>
+          </div>
+        </section>
+      </aside>
     </div>
   </div>
-</div>
+</main>
 
 <!-- ===== PROFILE MODAL ===== -->
-<div class="profile-modal-overlay" id="profileModalOverlay">
+<div class="profile-modal-overlay" id="profileModalOverlay" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
   <div class="profile-modal">
-    <div class="profile-modal-close-x" id="profileModalCloseX">&times;</div>
-    <h2>Edit Your Profile</h2>
+    <div class="profile-modal-close-x" id="profileModalCloseX" role="button" tabindex="0" aria-label="Close">&times;</div>
+    <h2 id="profileModalTitle">Edit Your Profile</h2>
     <div class="profile-modal-header-line"></div>
 
-    <form id="profileForm" action="update_profile.php" method="post" enctype="multipart/form-data">
+    <form id="profileForm" action="admin.php" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="profile_update" value="1">
+      <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? '', ENT_QUOTES); ?>">
       <div class="profile-modal-grid">
         <div class="profile-modal-avatar-wrap">
           <img src="<?php echo htmlspecialchars($avatarUrl); ?>" alt="Avatar" class="profile-modal-avatar" id="profileModalAvatar">
           <label class="profile-modal-upload-btn">
-            Upload
+            Upload photo
             <input type="file" name="avatar" id="avatarFile" accept="image/*" style="display:none;">
           </label>
         </div>
@@ -916,21 +1246,9 @@ body{
         <div class="profile-modal-fields">
           <div class="profile-modal-row">
             <label for="displayName">Display Name</label>
-            <input type="text" id="displayName" name="display_name" class="browser-default"
-                   value="<?php echo htmlspecialchars($displayName); ?>">
+            <input type="text" id="displayName" name="display_name"
+                   value="<?php echo htmlspecialchars($displayName); ?>" required maxlength="150">
           </div>
-<!--           <div class="profile-modal-row">
-            <label for="currentPwd">Current Password (required to change)</label>
-            <input type="password" id="currentPwd" name="current_password" class="browser-default">
-          </div>
-          <div class="profile-modal-row">
-            <label for="newPwd">New Password</label>
-            <input type="password" id="newPwd" name="new_password" class="browser-default">
-          </div>
-          <div class="profile-modal-row">
-            <label for="confirmPwd">Retype New Password</label>
-            <input type="password" id="confirmPwd" name="confirm_password" class="browser-default">
-          </div> -->
 
           <label class="profile-modal-confirm">
             <input type="checkbox" id="confirmSave">
@@ -947,13 +1265,9 @@ body{
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/glider-js@1/glider.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/js/materialize.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-(function(){
-  const BLUE  = '#4ba4ff';
-  const WHITE = '#ffffff';
-
+(function () {
   // ----- PROFILE MODAL -----
   const openBtn     = document.getElementById('openProfileModal');
   const overlay     = document.getElementById('profileModalOverlay');
@@ -964,148 +1278,180 @@ body{
   const avatarInput = document.getElementById('avatarFile');
   const avatarImg   = document.getElementById('profileModalAvatar');
 
-  function updateSaveState(on){
+  function updateSaveState(on) {
     if (!saveBtn) return;
     saveBtn.disabled = !on;
-    if (on) saveBtn.classList.add('profile-modal-save-enabled');
-    else    saveBtn.classList.remove('profile-modal-save-enabled');
   }
-
-  function openModal(){
+  function openModal() {
     if (!overlay) return;
     overlay.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    const nameInput = document.getElementById('displayName');
+    if (nameInput) setTimeout(function () { nameInput.focus(); }, 40);
   }
-  function closeModal(){
+  function closeModal() {
     if (!overlay) return;
     overlay.classList.remove('is-open');
-    if (confirmCb){
+    document.body.style.overflow = '';
+    if (confirmCb) {
       confirmCb.checked = false;
       updateSaveState(false);
     }
   }
 
-  if(openBtn)  openBtn.addEventListener('click', openModal);
-  if(closeBtn) closeBtn.addEventListener('click', closeModal);
-  if(closeX)   closeX.addEventListener('click', closeModal);
-  if(overlay){
-    overlay.addEventListener('click', function(e){
-      if(e.target === overlay) closeModal();
+  if (openBtn)  openBtn.addEventListener('click', openModal);
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  if (closeX) {
+    closeX.addEventListener('click', closeModal);
+    closeX.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeModal(); }
     });
   }
-
-  if(confirmCb){
-    confirmCb.addEventListener('change', function(){
+  if (overlay) {
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) closeModal();
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && overlay && overlay.classList.contains('is-open')) closeModal();
+  });
+  if (confirmCb) {
+    confirmCb.addEventListener('change', function () {
       updateSaveState(this.checked);
     });
   }
-
-  // preview avatar
-  if(avatarInput && avatarImg){
-    avatarInput.addEventListener('change', function(){
+  if (avatarInput && avatarImg) {
+    avatarInput.addEventListener('change', function () {
       const file = this.files && this.files[0];
-      if(!file) return;
+      if (!file) return;
       const reader = new FileReader();
-      reader.onload = function(e){
-        avatarImg.src = e.target.result;
-      };
+      reader.onload = function (e) { avatarImg.src = e.target.result; };
       reader.readAsDataURL(file);
     });
   }
 
-  // ----- GLIDER -----
-  const gliderEl = document.querySelector('#quizPieCarousel');
-  var gliderInstance = null;
-  if (gliderEl) {
-    gliderInstance = new Glider(gliderEl, {
-      slidesToShow: 1,
-      slidesToScroll: 1,
-      draggable: true,
-      dots: '#dots',
-      arrows: { prev: '.glider-prev', next: '.glider-next' },
-      rewind: true
-    });
-    let autoplayTimer = null;
-    function startAutoplay(){ stopAutoplay(); autoplayTimer = setInterval(()=>{ try{ gliderInstance.scrollItem('next'); }catch(e){} }, 4200); }
-    function stopAutoplay(){ if (autoplayTimer) { clearInterval(autoplayTimer); autoplayTimer = null; } }
-    gliderEl.addEventListener('mouseenter', stopAutoplay);
-    gliderEl.addEventListener('mouseleave', startAutoplay);
+  // ----- CHART CAROUSEL -----
+  const track = document.getElementById('quizPieCarousel');
+  if (track) {
+    const slides = Array.from(track.querySelectorAll('.slide'));
+    const dotsEl = document.getElementById('dots');
+    const prevBtn = document.querySelector('.glider-prev');
+    const nextBtn = document.querySelector('.glider-next');
+    let index = 0;
+    let timer = null;
+
+    function render() {
+      track.style.transform = 'translateX(' + (-index * 100) + '%)';
+      if (dotsEl) {
+        dotsEl.querySelectorAll('button').forEach(function (dot, i) {
+          dot.classList.toggle('dot-active', i === index);
+          dot.setAttribute('aria-current', i === index ? 'true' : 'false');
+        });
+      }
+    }
+    function go(nextIndex) {
+      if (!slides.length) return;
+      index = (nextIndex + slides.length) % slides.length;
+      render();
+    }
+    function startAutoplay() {
+      if (slides.length <= 1) return;
+      stopAutoplay();
+      timer = setInterval(function () { go(index + 1); }, 4200);
+    }
+    function stopAutoplay() {
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+
+    if (dotsEl) {
+      slides.forEach(function (_, i) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.setAttribute('aria-label', 'Show chart ' + (i + 1));
+        dot.addEventListener('click', function () { go(i); });
+        dotsEl.appendChild(dot);
+      });
+    }
+    if (prevBtn) prevBtn.addEventListener('click', function () { go(index - 1); });
+    if (nextBtn) nextBtn.addEventListener('click', function () { go(index + 1); });
+    if (slides.length <= 1) {
+      if (prevBtn) prevBtn.style.display = 'none';
+      if (nextBtn) nextBtn.style.display = 'none';
+    }
+    track.addEventListener('mouseenter', stopAutoplay);
+    track.addEventListener('mouseleave', startAutoplay);
+    render();
     startAutoplay();
   }
 
-  // ----- PIE CHARTS (blue + white) -----
-  <?php foreach ($quizStats as $qs): ?>
-  (function(){
-    const submitted    = <?php echo (int)$qs['submitted']; ?>;
-    const notSubmitted = <?php echo (int)$qs['not_submitted']; ?>;
-    const canvas       = document.getElementById('pie_<?php echo $qs['id']; ?>');
-    if (!canvas) return;
-    const total = submitted + notSubmitted;
-
-    const ctx = canvas.getContext('2d');
-    new Chart(ctx, {
-      type: 'pie',
-      data: {
-        labels: ['Submitted','Not Submitted'],
-        datasets: [{
-          data: [submitted, notSubmitted],
-          backgroundColor: [BLUE, WHITE],
-          borderColor: '#050816',
-          borderWidth: 2,
-          hoverOffset: 8
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: {
-          animateRotate:true,
-          animateScale:true,
-          duration:800,
-          easing:'easeOutQuart'
+  // ----- PIE CHARTS -----
+  if (typeof Chart !== 'undefined') {
+    Chart.defaults.color = '#8DA0AE';
+    Chart.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
+    <?php foreach ($quizStats as $qs): ?>
+    (function () {
+      const submitted    = <?php echo (int)$qs['submitted']; ?>;
+      const notSubmitted = <?php echo (int)$qs['not_submitted']; ?>;
+      const canvas       = document.getElementById('pie_<?php echo (int)$qs['id']; ?>');
+      if (!canvas) return;
+      const total = submitted + notSubmitted;
+      const ctx = canvas.getContext('2d');
+      new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: ['Submitted', 'Not Submitted'],
+          datasets: [{
+            data: total > 0 ? [submitted, notSubmitted] : [0, 1],
+            backgroundColor: total > 0 ? ['#2B7BBB', 'rgba(148,163,184,0.32)'] : ['rgba(148,163,184,0.18)'],
+            borderColor: '#0B1124',
+            borderWidth: 2,
+            hoverOffset: 6
+          }]
         },
-        plugins: {
-          legend: {
-            display: true,
-            position: 'bottom',
-            labels: {
-              color: '#e6f1ff',
-              font: { size: 11 }
-            }
-          },
-          tooltip: {
-            enabled: true,
-            bodyColor:'#050816',
-            backgroundColor:'#e6f1ff',
-            titleColor:'#050816',
-            callbacks: {
-              label: function(context) {
-                const label   = context.label || '';
-                const value   = context.parsed || 0;
-                const percent = total > 0 ? ((value/total)*100).toFixed(1) : '0.0';
-                return label + ': ' + value + ' (' + percent + '%)';
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          animation: { animateRotate: true, animateScale: true, duration: 800, easing: 'easeOutQuart' },
+          plugins: {
+            legend: {
+              display: false
+            },
+            tooltip: {
+              enabled: total > 0,
+              backgroundColor: '#0F1D3A',
+              borderColor: 'rgba(43,123,187,0.3)',
+              borderWidth: 1,
+              titleColor: '#fff',
+              bodyColor: '#F0F6F7',
+              padding: 10,
+              callbacks: {
+                label: function (context) {
+                  const label = context.label || '';
+                  const value = context.parsed || 0;
+                  const percent = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0';
+                  return label + ': ' + value + ' (' + percent + '%)';
+                }
               }
             }
           }
         }
-      }
-    });
-  })();
-  <?php endforeach; ?>
-
-  // clickable quiz card (except action area)
-  document.querySelectorAll('#quizzesContainer .frame-card').forEach(card=>{
-    const id = card.dataset.id;
-    if(id){
-      card.style.cursor='pointer';
-      card.addEventListener('click',(e)=>{
-        if(e.target.closest('.quiz-actions')) return;
-        window.location.href='quiz_report.php?id='+id;
       });
-    }
-  });
+    })();
+    <?php endforeach; ?>
+  }
 
+  // ----- CLICKABLE QUIZ CARDS -----
+  document.querySelectorAll('#quizzesContainer .frame-card').forEach(function (card) {
+    const id = card.dataset.id;
+    if (!id) return;
+    card.style.cursor = 'pointer';
+    card.addEventListener('click', function (e) {
+      if (e.target.closest('.quiz-actions')) return;
+      window.location.href = 'quiz_report.php?id=' + id;
+    });
+  });
 })();
 </script>
 
-</body>
-</html>
+<?php include('templates/footer.php'); ?>

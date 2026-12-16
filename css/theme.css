@@ -1,0 +1,51 @@
+/* css/theme.css - Legacy compatibility theme.
+   This file is kept for backward compatibility but the new Tailwind-based
+   styling in templates/header.php and templates/footer.php should be used instead.
+   If you need to revert, keep this file; otherwise, the new system is self-contained.
+*/
+
+/* ===== DESIGN TOKENS (kept for reference) ===== */
+/* These tokens are now defined in templates/header.php <style> block and
+   templates/footer.php.  Duplicate definitions are harmless; the Tailwind configs
+   in the HTML <style> blocks take precedence. */
+
+/* ===== BASE ===== */
+/* These are now provided by tailwind-base.css via the CDN. */
+
+/* ===== COMPAT: Keep some Materialize elements working for pages that still reference it ===== */
+/* Only needed if you have old pages not yet migrated away from Materialize classes */
+
+/* Native select cleanup */
+select.native-select,
+select:not(.browser-default) {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-color: rgba(255,255,255,0.03);
+  color: #e6eef8;
+  border: 1px solid rgba(255,255,255,0.04);
+  padding: 10px 14px;
+  border-radius: 8px;
+  min-height: 44px;
+}
+
+/* Generic button resets (if needed for legacy content) */
+.btn, .btn-large, .btn-primary, .btn-flat {
+  border-radius: 8px;
+  transition: background .12s ease;
+}
+
+/* Card-like surfaces if used outside the new template system */
+.card { background: rgba(255,255,255,0.03); border-radius: 12px; padding: 24px; }
+
+/* ===== RESPONSIVE UTILITIES (reference only) ===== */
+/* In the new Tailwind system, use: sm:, md:, lg:, xl: prefixes in your HTML classes */
+
+/* Example: @media (max-width: 640px) { .ui-element { ... } } */
+
+/* ===== END OF THEME.CSS =====
+   This file exists for reference. The modern approach uses:
+   1. templates/header.php <style> block (Tailwind 2. the tokens)
+   2. templates/footer.php <style> block (Tailwind utilities)
+   3. css/tailwind-base.css (optional, for full Tailwind build)
+*/

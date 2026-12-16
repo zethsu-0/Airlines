@@ -1,0 +1,1 @@
+{"nodes": [{"id": "$graphify-root$_delete_quiz_php", "label": "delete_quiz.php", "file_type": "code", "source_file": "delete_quiz.php", "source_location": "L1"}], "edges": [], "raw_calls": [], "php_type_table": {"path": "$graphify-root$/delete_quiz.php", "table": {"mysqli": "mysqli"}}}
