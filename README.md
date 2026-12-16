@@ -22,21 +22,27 @@ TOURS helps future pilots and flight crew practice real-world booking scenarios 
 2. Open your browser and visit:
    http://localhost:8000
 
-## Theme Preview
+## Preview Images
 
-The site defaults to light mode with an ivory background. Click the moon/sun icon in the header to toggle between light and dark themes.
+The project includes pre-captured preview images in the preview-photos folder:
 
-- Light mode: Ivory (#FFFFF0) background with navy/blue accents
+- preview(1).png - Light mode homepage
+- preview(2).png - Dark mode homepage
+- preview(3).png - Admin dashboard view
+- preview(4).png - Quiz taking interface
+- preview(5).png - Student profile page
 
-- Dark mode: Near-black (#0A161A) background with sky blue highlights
+![Light Mode Preview](preview-photos/preview(1).png =300x)
+![Dark Mode Preview](preview-photos/preview(2).png =300x)
+
+*Additional screenshots available in preview-photos/: preview(3).png, preview(4).png, preview(5).png*
 
 ## Screenshot Notes
 
-To capture a preview image:
+If you need to capture new screenshots:
 - Run php -S localhost:8000
 - Visit http://localhost:8000 in your browser
-- Take a full-page screenshot of the homepage
-- Save it as assets/banner.png for use in this README
+- The existing images in preview-photos/ can be used as reference
 
 ## Design Highlights
 
